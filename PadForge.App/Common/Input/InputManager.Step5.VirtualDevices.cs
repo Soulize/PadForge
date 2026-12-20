@@ -3352,7 +3352,7 @@ namespace PadForge.Common.Input
             if (fast)
             {
                 // Grip and optional trigger texture must describe the same PCM callback.
-                var sample = feed.HapticFastLevels.Read();
+                var sample = feed.HapticFastLevels.Read(nowMs);
                 if (FlydigiVader5ProHidWriter.EnhancedHapticsEnabled
                     && FlydigiVader5ProHidWriter.SpectralTriggerAssistEnabled)
                     highBand = sample.At(nowMs, highBand: true);

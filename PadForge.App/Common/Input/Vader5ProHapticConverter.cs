@@ -270,23 +270,69 @@ namespace PadForge.Common.Input
             }
         }
 
-        private Sample _even, _odd;
+        private const int MaxSegments = 32;
+        private sealed class Window
+        {
+            internal readonly Sample[] Samples = new Sample[MaxSegments];
+            internal int Count;
+        }
+
+        private readonly Window[] _windows = { new(), new() };
         private int _sequence;
 
         internal void Publish(Sample value)
         {
             int next = unchecked(_sequence + 1);
-            if ((next & 1) == 0) _even = value;
-            else _odd = value;
+            var slot = _windows[next & 1];
+            slot.Samples[0] = value;
+            slot.Count = 1;
             Volatile.Write(ref _sequence, next);
         }
 
-        internal Sample Read()
+        internal void PublishPcm(Vader5ProHapticConverter converter, ReadOnlySpan<byte> pcm,
+            int stride, int leftOffset, int rightOffset, int rateHz, long nowMs)
+        {
+            int frames = stride > 0 ? pcm.Length / stride : 0;
+            if (frames == 0 || rateHz < 1000)
+            {
+                converter.Reset();
+                Publish(default);
+                return;
+            }
+
+            // Reduce independent sections of a callback, retaining silence between
+            // taps. Size the sections to the minimum native report gap and spread
+            // any fractional remainder across the window (e.g. 10 ms => 3/3/4).
+            int segments = (int)Math.Clamp((long)frames * 1000 /
+                (rateHz * (long)FlydigiVader5ProHidWriter.StopEdgeMinIntervalMs), 1, MaxSegments);
+            int next = unchecked(_sequence + 1);
+            var window = _windows[next & 1];
+            for (int i = 0; i < segments; i++)
+            {
+                int start = (int)((long)i * frames / segments);
+                int end = (int)((long)(i + 1) * frames / segments);
+                long at = nowMs + ((long)start * 1000 + rateHz - 1) / rateHz;
+                var frame = converter.Process(pcm.Slice(start * stride, (end - start) * stride),
+                    stride, leftOffset, rightOffset, rateHz, nowMs);
+                window.Samples[i] = new Sample(at,
+                    PadForge.Engine.Common.LfeOutputState.Pack(frame.Left, frame.Right, 0, 0),
+                    PadForge.Engine.Common.LfeOutputState.Pack(frame.HighLeft, frame.HighRight, 0, 0),
+                    frame.PulseLeftMs == 0 ? 0 : at + frame.PulseLeftMs,
+                    frame.PulseRightMs == 0 ? 0 : at + frame.PulseRightMs);
+            }
+            window.Count = segments;
+            Volatile.Write(ref _sequence, next);
+        }
+
+        internal Sample Read(long nowMs)
         {
             while (true)
             {
                 int sequence = Volatile.Read(ref _sequence);
-                Sample value = (sequence & 1) == 0 ? _even : _odd;
+                var window = _windows[sequence & 1];
+                int index = 0, count = window.Count;
+                while (index + 1 < count && window.Samples[index + 1].Time <= nowMs) index++;
+                Sample value = window.Samples[index];
                 Thread.MemoryBarrier();
                 if (sequence == Volatile.Read(ref _sequence)) return value;
             }

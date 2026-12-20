@@ -2279,48 +2279,24 @@ namespace PadForge.Common.Input
             long level = PersonaHapticRumble.Follow(
                 ref feed.HapticMeanSquareL, ref feed.HapticMeanSquareR,
                 span, stride, feed.HapL * 2, feed.HapR * 2, feed.SrcRate);
-            long fastLevel = 0L, highLevel = 0L;
-            long pulseLeftUntil = 0, pulseRightUntil = 0;
-            if (FlydigiVader5ProHidWriter.Enabled)
+            if (FlydigiVader5ProHidWriter.Enabled && FlydigiVader5ProHidWriter.EnhancedHapticsEnabled)
             {
-                if (FlydigiVader5ProHidWriter.EnhancedHapticsEnabled)
-                {
-                    var frame = feed.VaderConverter.Process(span, stride,
-                        feed.HapL * 2, feed.HapR * 2, feed.SrcRate, nowMs);
-                    fastLevel = PadForge.Engine.Common.LfeOutputState.Pack(
-                        frame.Left, frame.Right, 0, 0);
-                    highLevel = PadForge.Engine.Common.LfeOutputState.Pack(
-                        frame.HighLeft, frame.HighRight, 0, 0);
-                    // Only an impact that began and ended within this one
-                    // callback needs a replay deadline. Duration comes from
-                    // the *observed* non-silent span, not an artificial 6/10ms.
-                    if (frame.PulseLeftMs != 0)
-                        pulseLeftUntil = nowMs + frame.PulseLeftMs;
-                    if (frame.PulseRightMs != 0)
-                        pulseRightUntil = nowMs + frame.PulseRightMs;
-                    feed.HapticFastMeanSquareL = 0;
-                    feed.HapticFastMeanSquareR = 0;
-                }
-                else
-                {
-                    // Compatibility switch: the previous 8 ms RMS follower.
-                    feed.VaderConverter.Reset();
-                    fastLevel = PersonaHapticRumble.Follow(
-                        ref feed.HapticFastMeanSquareL, ref feed.HapticFastMeanSquareR,
-                        span, stride, feed.HapL * 2, feed.HapR * 2, feed.SrcRate,
-                        PersonaHapticRumble.LowLatencyTimeConstant);
-                }
+                feed.HapticFastLevels.PublishPcm(feed.VaderConverter, span, stride,
+                    feed.HapL * 2, feed.HapR * 2, feed.SrcRate, nowMs);
+                feed.HapticFastMeanSquareL = feed.HapticFastMeanSquareR = 0;
             }
             else
             {
                 feed.VaderConverter.Reset();
-                feed.HapticFastMeanSquareL = 0;
-                feed.HapticFastMeanSquareR = 0;
+                long fastLevel = 0;
+                if (FlydigiVader5ProHidWriter.Enabled)
+                    fastLevel = PersonaHapticRumble.Follow(ref feed.HapticFastMeanSquareL,
+                        ref feed.HapticFastMeanSquareR, span, stride, feed.HapL * 2, feed.HapR * 2,
+                        feed.SrcRate, PersonaHapticRumble.LowLatencyTimeConstant);
+                else
+                    feed.HapticFastMeanSquareL = feed.HapticFastMeanSquareR = 0;
+                feed.HapticFastLevels.Publish(new(nowMs, fastLevel, 0, 0, 0));
             }
-            // Keep the legacy 10 ms envelope independent. Fidelity publishes
-            // every completed callback, so a second cue arriving before the
-            // normal deadline cannot inherit the first cue's expiry or strength.
-            feed.HapticFastLevels.Publish(new(nowMs, fastLevel, highLevel, pulseLeftUntil, pulseRightUntil));
             if (nowMs - feed.HapticLevelMs < PersonaHapticRumble.PublishIntervalMs) return;
             System.Threading.Volatile.Write(ref feed.HapticLevelMs, nowMs);
             System.Threading.Volatile.Write(ref feed.HapticLevel, level);

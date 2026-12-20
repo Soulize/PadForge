@@ -14,8 +14,8 @@ OpenVader documents native command 0x12 as four independent 8-bit *amplitude* by
 - **PCM RMS per side** is the default output level. No blanket gain, default peak boost, amplitude-dependent attack, decaying envelope or arbitrary fixed 6/10ms "impact".
 - Streaming two-pole IIR crossovers at approximately **120Hz and 400Hz** estimate low, mid, high band energies. The grip level is raw RMS multiplied by the square root of a normalized, weighted band-energy ratio. This makes **weights 100/100/100 exactly neutral** and guarantees a non-boosting band transform for 0..100% attenuation weights. Band weighting is active in grip estimation but cannot be claimed a calibrated psychophysical weighting until compared to reference measurements.
 - Per-side continuous **3ms silence detection** triggers explicit stop without interpreting isolated sine zero crossings as silence. Stream gaps >30ms, format changes and channel routing changes reset the filter.
-- A cue contained in one capture buffer uses RMS over its output pulse duration. The output duration follows the count of non-silent samples, with a minimum of 3 ms between native HID edges. For a shorter cue, the converter distributes the same signal energy over those 3 ms. Leading or trailing silence does not reduce an isolated cue's strength.
-- Each callback publishes its levels and independent left/right expiry together. If a motor restarts before the writer can send its stop, the writer sends that motor's zero first while keeping the other channels responsive.
+- Each capture buffer is divided into timed sections down to the 3 ms native report gap. The 1 kHz poll reads the section due on that tick. Two short cues separated by silence within one callback retain their spacing, and each grip and its optional trigger texture come from the same section. A partial pulse distributes its energy over the duration the motor can be told to run.
+- If a motor restarts before the writer can send its stop, the writer sends that motor's zero first while continuing to update other channels. Ordinary changes still follow the configured report interval.
 - **Optional transient impact boost** (off by default) re-enables the earlier gated 1ms peak emphasis without changing the measured pulse duration.
 - High-frequency supplemental trigger routing remains off by default, because it may invent trigger effects absent from source game design. Native/author-trigger rumble retains priority.
 
@@ -78,6 +78,8 @@ Without a DualSense reference and accelerometers, subjective A/B testing can sti
 | Per-motor LUT | monotone, zero-preserving, identity within 1 byte |
 | XML/JSON | validation, persistence, backward-compatible defaults |
 | Windows CI | all targeted xUnit regressions, published win-x64 artifact |
+
+The [waveform replay tool](../tools/vader-haptics/README.md) compares original and current motor-report bytes against the RMS envelope of four-channel PCM, including two closely spaced taps, weak textures, stereo separation and decaying cues. It exports WAV inputs, timestamped four-motor CSV traces and per-clip metrics.
 
 The original ±3dB tactile-intensity target is an **aspirational hardware measurement**, not a CI-supported claim. Current native motor command values alone do not establish actual accelerations or human perceived similarity.
 

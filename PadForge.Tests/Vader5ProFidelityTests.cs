@@ -116,12 +116,26 @@ namespace PadForge.Tests
         {
             var levels = new Vader5ProPublishedLevels();
             levels.Publish(new(100, 0x00200010, 0x00060003, 103, 0));
-            Assert.Equal(0x00200000L, levels.Read().At(103, false));
+            Assert.Equal(0x00200000L, levels.Read(103).At(103, false));
             levels.Publish(new(104, 0x00300011, 0x00070004, 108, 106));
-            Assert.Equal(0x00300011L, levels.Read().At(105, false));
-            Assert.Equal(4L, levels.Read().At(106, true));
-            Assert.Equal(0L, levels.Read().At(108, false));
-            Assert.Equal(0L, levels.Read().At(99, false));
+            Assert.Equal(0x00300011L, levels.Read(105).At(105, false));
+            Assert.Equal(4L, levels.Read(106).At(106, true));
+            Assert.Equal(0L, levels.Read(108).At(108, false));
+            Assert.Equal(0L, levels.Read(99).At(99, false));
+        }
+
+        [Fact]
+        public void TwoTapsInOneCallbackKeepTheirSilentGap()
+        {
+            var pcm = InFrame(48000, 12, 3, 500, .12);
+            var tap = Tone(48000, 3, 500, .54);
+            Array.Copy(tap, 0, pcm, 9 * 48 * 4, tap.Length);
+            var published = new Vader5ProPublishedLevels();
+            published.PublishPcm(new Vader5ProHapticConverter(), pcm, 4, 0, 2, 48000, 100);
+            Assert.True(published.Read(100).At(100, false) > 0);
+            Assert.Equal(0, published.Read(103).At(103, false));
+            Assert.Equal(0, published.Read(108).At(108, false));
+            Assert.True(published.Read(109).At(109, false) > published.Read(100).At(100, false));
         }
 
         [Fact]
