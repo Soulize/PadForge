@@ -2660,6 +2660,15 @@ namespace PadForge.Services
             vm.EnableInputHiding = appSettings.EnableInputHiding;
             vm.KeepHidHideCloaksBetweenLaunches = appSettings.KeepHidHideCloaksBetweenLaunches;
             vm.FlydigiEnhancedProtocol = appSettings.FlydigiEnhancedProtocol;
+            vm.FlydigiVader5ProFourMotorEnabled = appSettings.FlydigiVader5ProFourMotorEnabled;
+            vm.FlydigiVader5ProOutputIntervalMs = appSettings.FlydigiVader5ProOutputIntervalMs;
+            vm.FlydigiVader5ProEnhancedHapticsEnabled = appSettings.FlydigiVader5ProEnhancedHapticsEnabled;
+            vm.FlydigiVader5ProSpectralTriggerAssist = appSettings.FlydigiVader5ProSpectralTriggerAssist;
+            vm.FlydigiVader5ProMotorCalibrationCsv = appSettings.FlydigiVader5ProMotorCalibrationCsv;
+            vm.FlydigiVader5ProTransientEnhancement = appSettings.FlydigiVader5ProTransientEnhancement;
+            vm.FlydigiVader5ProBandWeightsCsv = appSettings.FlydigiVader5ProBandWeightsCsv;
+            vm.FlydigiVader5ProMotorLutCsv = appSettings.FlydigiVader5ProMotorLutCsv;
+            vm.FlydigiVader5ProTestStrength = appSettings.FlydigiVader5ProTestStrength;
             vm.GKeysEnabled = appSettings.GKeysEnabled;
             vm.AnalogKeyboardsEnabled = appSettings.AnalogKeyboardsEnabled;
             vm.BlissBoxEnabled = appSettings.BlissBoxEnabled;
@@ -5635,6 +5644,15 @@ namespace PadForge.Services
                 EnableInputHiding = vm.EnableInputHiding,
                 KeepHidHideCloaksBetweenLaunches = vm.KeepHidHideCloaksBetweenLaunches,
                 FlydigiEnhancedProtocol = vm.FlydigiEnhancedProtocol,
+                FlydigiVader5ProFourMotorEnabled = vm.FlydigiVader5ProFourMotorEnabled,
+                FlydigiVader5ProOutputIntervalMs = vm.FlydigiVader5ProOutputIntervalMs,
+                FlydigiVader5ProEnhancedHapticsEnabled = vm.FlydigiVader5ProEnhancedHapticsEnabled,
+                FlydigiVader5ProSpectralTriggerAssist = vm.FlydigiVader5ProSpectralTriggerAssist,
+                FlydigiVader5ProMotorCalibrationCsv = vm.FlydigiVader5ProMotorCalibrationCsv,
+                FlydigiVader5ProTransientEnhancement = vm.FlydigiVader5ProTransientEnhancement,
+                FlydigiVader5ProBandWeightsCsv = vm.FlydigiVader5ProBandWeightsCsv,
+                FlydigiVader5ProMotorLutCsv = vm.FlydigiVader5ProMotorLutCsv,
+                FlydigiVader5ProTestStrength = vm.FlydigiVader5ProTestStrength,
                 GKeysEnabled = vm.GKeysEnabled,
                 AnalogKeyboardsEnabled = vm.AnalogKeyboardsEnabled,
                 BlissBoxEnabled = vm.BlissBoxEnabled,
@@ -8660,6 +8678,51 @@ namespace PadForge.Services
         /// vendor interface. Absent in older files = on, the shipped behavior.</summary>
         [XmlElement]
         public bool FlydigiEnhancedProtocol { get; set; } = true;
+
+        /// <summary>Opt-in native HID output for Vader 5 Pro four motors.
+        /// Off for all existing installations unless explicitly enabled.</summary>
+        [XmlElement]
+        public bool FlydigiVader5ProFourMotorEnabled { get; set; } = false;
+
+        /// <summary>Milliseconds between native 0x12 motor reports.
+        /// Default 30ms, constrained to 10..60ms by SettingsViewModel.</summary>
+        [XmlElement]
+        public int FlydigiVader5ProOutputIntervalMs { get; set; } = 30;
+
+        /// <summary>Fast Vader-only PCM renderer. Defaults on within the
+        /// opt-in vendor writer; the legacy 8ms RMS path stays selectable.</summary>
+        [XmlElement]
+        public bool FlydigiVader5ProEnhancedHapticsEnabled { get; set; } = true;
+
+        /// <summary>Supplement idle trigger motors with 35% of PCM high band.
+        /// Off by default: native/adaptive trigger semantics have priority.</summary>
+        [XmlElement]
+        public bool FlydigiVader5ProSpectralTriggerAssist { get; set; } = false;
+
+        /// <summary>GL;GR;TL;TR, each gain%,gamma%,minimum drive byte.
+        /// Empty or invalid strings restore four neutral curves.</summary>
+        [XmlElement]
+        public string FlydigiVader5ProMotorCalibrationCsv { get; set; } = "";
+
+        /// <summary>Opt-in subjective impact emphasis, never on in
+        /// default DualSense Fidelity. Independent from PCM fast-stop.</summary>
+        [XmlElement]
+        public bool FlydigiVader5ProTransientEnhancement { get; set; } = false;
+
+        /// <summary>Attenuation-only relative weights low/mid/high.
+        /// Empty on older installations loads neutral 100/100/100.</summary>
+        [XmlElement]
+        public string FlydigiVader5ProBandWeightsCsv { get; set; } = "";
+
+        /// <summary>Four independent monotonic 9-point response LUTs,
+        /// GL;GR;TL;TR, each in 0..255 HID units. Empty = identity.</summary>
+        [XmlElement]
+        public string FlydigiVader5ProMotorLutCsv { get; set; } = "";
+
+        /// <summary>Desired input intensity for stepped motor tests,
+        /// before application of per-motor response LUT. 0..255.</summary>
+        [XmlElement]
+        public int FlydigiVader5ProTestStrength { get; set; } = 160;
 
         /// <summary>
         /// User-specified application paths to whitelist in HidHide.

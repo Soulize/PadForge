@@ -1773,7 +1773,17 @@ namespace PadForge.Common.Input
             // Bass Shakers merge. The follower's state is the pacing
             // thread's alone. The readers take the level and its time.
             public double HapticMeanSquareL, HapticMeanSquareR;
+            // Separate fast envelope is computed ONLY when the Vader 5
+            // Pro native four-motor backend is enabled. Other physical
+            // controllers and bass shakers keep their original 20ms
+            // smoothing and 100ms stale timeout.
+            public double HapticFastMeanSquareL, HapticFastMeanSquareR;
+            // Independent, allocation-free Vader-only DSP with explicit gap,
+            // format-change and silent-channel reset. Other consumers use
+            // the original 20 ms follower unchanged.
+            public readonly Vader5ProHapticConverter VaderConverter = new();
             public long HapticLevel, HapticLevelMs;
+            public readonly Vader5ProPublishedLevels HapticFastLevels = new();
             // Speaker-out resampler state + scratch (pacing thread only).
             public double SpkPhase;
             public readonly float[] SpkCarry = new float[2];
@@ -2269,6 +2279,48 @@ namespace PadForge.Common.Input
             long level = PersonaHapticRumble.Follow(
                 ref feed.HapticMeanSquareL, ref feed.HapticMeanSquareR,
                 span, stride, feed.HapL * 2, feed.HapR * 2, feed.SrcRate);
+            long fastLevel = 0L, highLevel = 0L;
+            long pulseLeftUntil = 0, pulseRightUntil = 0;
+            if (FlydigiVader5ProHidWriter.Enabled)
+            {
+                if (FlydigiVader5ProHidWriter.EnhancedHapticsEnabled)
+                {
+                    var frame = feed.VaderConverter.Process(span, stride,
+                        feed.HapL * 2, feed.HapR * 2, feed.SrcRate, nowMs);
+                    fastLevel = PadForge.Engine.Common.LfeOutputState.Pack(
+                        frame.Left, frame.Right, 0, 0);
+                    highLevel = PadForge.Engine.Common.LfeOutputState.Pack(
+                        frame.HighLeft, frame.HighRight, 0, 0);
+                    // Only an impact that began and ended within this one
+                    // callback needs a replay deadline. Duration comes from
+                    // the *observed* non-silent span, not an artificial 6/10ms.
+                    if (frame.PulseLeftMs != 0)
+                        pulseLeftUntil = nowMs + frame.PulseLeftMs;
+                    if (frame.PulseRightMs != 0)
+                        pulseRightUntil = nowMs + frame.PulseRightMs;
+                    feed.HapticFastMeanSquareL = 0;
+                    feed.HapticFastMeanSquareR = 0;
+                }
+                else
+                {
+                    // Compatibility switch: the previous 8 ms RMS follower.
+                    feed.VaderConverter.Reset();
+                    fastLevel = PersonaHapticRumble.Follow(
+                        ref feed.HapticFastMeanSquareL, ref feed.HapticFastMeanSquareR,
+                        span, stride, feed.HapL * 2, feed.HapR * 2, feed.SrcRate,
+                        PersonaHapticRumble.LowLatencyTimeConstant);
+                }
+            }
+            else
+            {
+                feed.VaderConverter.Reset();
+                feed.HapticFastMeanSquareL = 0;
+                feed.HapticFastMeanSquareR = 0;
+            }
+            // Keep the legacy 10 ms envelope independent. Fidelity publishes
+            // every completed callback, so a second cue arriving before the
+            // normal deadline cannot inherit the first cue's expiry or strength.
+            feed.HapticFastLevels.Publish(new(nowMs, fastLevel, highLevel, pulseLeftUntil, pulseRightUntil));
             if (nowMs - feed.HapticLevelMs < PersonaHapticRumble.PublishIntervalMs) return;
             System.Threading.Volatile.Write(ref feed.HapticLevelMs, nowMs);
             System.Threading.Volatile.Write(ref feed.HapticLevel, level);

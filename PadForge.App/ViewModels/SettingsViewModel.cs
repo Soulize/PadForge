@@ -28,6 +28,17 @@ namespace PadForge.ViewModels
             // profile list is rebuilt or items are added/removed.
             ProfileItems.CollectionChanged += (_, _) => OnProfileItemsChanged();
             RaiseForegroundText();
+
+            // Status comes from a background HID worker, so marshal its
+            // transition notifications onto the WPF dispatcher.
+            FlydigiVader5ProHidWriter.StatusChanged += () =>
+            {
+                var ui = System.Windows.Application.Current?.Dispatcher;
+                if (ui == null) return;
+                if (ui.CheckAccess()) OnPropertyChanged(nameof(FlydigiVader5ProStatus));
+                else ui.BeginInvoke(new Action(() =>
+                    OnPropertyChanged(nameof(FlydigiVader5ProStatus))));
+            };
         }
 
         // ─────────────────────────────────────────────
@@ -1815,6 +1826,464 @@ namespace PadForge.ViewModels
             get => _flydigiEnhancedProtocol;
             set => SetProperty(ref _flydigiEnhancedProtocol, value);
         }
+
+        private bool _flydigiVader5ProFourMotorEnabled;
+
+        /// <summary>Opt-in direct four-channel 0x12 HID rumble for Vader 5 Pro.
+        /// Disabled by default until the physical controller is validated.
+        /// Turning it off also schedules a zero report to stop its motors.</summary>
+        public bool FlydigiVader5ProFourMotorEnabled
+        {
+            get => _flydigiVader5ProFourMotorEnabled;
+            set
+            {
+                if (SetProperty(ref _flydigiVader5ProFourMotorEnabled, value))
+                    PadForge.Common.Input.FlydigiVader5ProHidWriter.SetEnabled(value);
+            }
+        }
+
+        private int _flydigiVader5ProOutputIntervalMs = 30;
+
+        /// <summary>Four-motor HID pacing in milliseconds (10..60).
+        /// Default 30ms avoids assuming the pad can sustain fast writes.</summary>
+        public int FlydigiVader5ProOutputIntervalMs
+        {
+            get => _flydigiVader5ProOutputIntervalMs;
+            set
+            {
+                int safe = Math.Clamp(value, 10, 60);
+                if (SetProperty(ref _flydigiVader5ProOutputIntervalMs, safe))
+                    PadForge.Common.Input.FlydigiVader5ProHidWriter.SetOutputIntervalMs(safe);
+            }
+        }
+
+        private bool _flydigiVader5ProEnhancedHapticsEnabled = true;
+        public bool FlydigiVader5ProEnhancedHapticsEnabled
+        {
+            get => _flydigiVader5ProEnhancedHapticsEnabled;
+            set
+            {
+                if (SetProperty(ref _flydigiVader5ProEnhancedHapticsEnabled, value))
+                    FlydigiVader5ProHidWriter.SetEnhancedHaptics(value);
+            }
+        }
+
+        private bool _flydigiVader5ProSpectralTriggerAssist;
+        public bool FlydigiVader5ProSpectralTriggerAssist
+        {
+            get => _flydigiVader5ProSpectralTriggerAssist;
+            set
+            {
+                if (SetProperty(ref _flydigiVader5ProSpectralTriggerAssist, value))
+                    FlydigiVader5ProHidWriter.SetSpectralTriggerAssist(value);
+            }
+        }
+
+        /// <summary>Four independent motor gain/gamma/start-floor curves,
+        /// serialized as four invariant integer triplets in app settings.</summary>
+        public string FlydigiVader5ProMotorCalibrationCsv
+        {
+            get => Vader5ProMotorCalibration.ToCsv(Vader5ProMotorCalibration.Current);
+            set
+            {
+                var p = Vader5ProMotorCalibration.ParseCsv(value);
+                Vader5ProMotorCalibration.SetProfile(p);
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightMinDrive));
+            }
+        }
+
+        /// <summary>Left grip GainPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProGripLeftGainPercent
+        {
+            get => Vader5ProMotorCalibration.Current.GripLeft.GainPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 200);
+                if (p.GripLeft.GainPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    GripLeft = p.GripLeft with { GainPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Left grip GammaPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProGripLeftGammaPercent
+        {
+            get => Vader5ProMotorCalibration.Current.GripLeft.GammaPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 50, 180);
+                if (p.GripLeft.GammaPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    GripLeft = p.GripLeft with { GammaPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Left grip MinDrive; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProGripLeftMinDrive
+        {
+            get => Vader5ProMotorCalibration.Current.GripLeft.MinDrive;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 64);
+                if (p.GripLeft.MinDrive == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    GripLeft = p.GripLeft with { MinDrive = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Right grip GainPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProGripRightGainPercent
+        {
+            get => Vader5ProMotorCalibration.Current.GripRight.GainPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 200);
+                if (p.GripRight.GainPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    GripRight = p.GripRight with { GainPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Right grip GammaPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProGripRightGammaPercent
+        {
+            get => Vader5ProMotorCalibration.Current.GripRight.GammaPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 50, 180);
+                if (p.GripRight.GammaPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    GripRight = p.GripRight with { GammaPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Right grip MinDrive; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProGripRightMinDrive
+        {
+            get => Vader5ProMotorCalibration.Current.GripRight.MinDrive;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 64);
+                if (p.GripRight.MinDrive == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    GripRight = p.GripRight with { MinDrive = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Left trigger GainPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProTriggerLeftGainPercent
+        {
+            get => Vader5ProMotorCalibration.Current.TriggerLeft.GainPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 200);
+                if (p.TriggerLeft.GainPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    TriggerLeft = p.TriggerLeft with { GainPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Left trigger GammaPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProTriggerLeftGammaPercent
+        {
+            get => Vader5ProMotorCalibration.Current.TriggerLeft.GammaPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 50, 180);
+                if (p.TriggerLeft.GammaPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    TriggerLeft = p.TriggerLeft with { GammaPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Left trigger MinDrive; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProTriggerLeftMinDrive
+        {
+            get => Vader5ProMotorCalibration.Current.TriggerLeft.MinDrive;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 64);
+                if (p.TriggerLeft.MinDrive == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    TriggerLeft = p.TriggerLeft with { MinDrive = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Right trigger GainPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProTriggerRightGainPercent
+        {
+            get => Vader5ProMotorCalibration.Current.TriggerRight.GainPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 200);
+                if (p.TriggerRight.GainPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    TriggerRight = p.TriggerRight with { GainPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightGainPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Right trigger GammaPercent; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProTriggerRightGammaPercent
+        {
+            get => Vader5ProMotorCalibration.Current.TriggerRight.GammaPercent;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 50, 180);
+                if (p.TriggerRight.GammaPercent == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    TriggerRight = p.TriggerRight with { GammaPercent = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightGammaPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+        /// <summary>Right trigger MinDrive; persisted with the native HID profile.</summary>
+        public int FlydigiVader5ProTriggerRightMinDrive
+        {
+            get => Vader5ProMotorCalibration.Current.TriggerRight.MinDrive;
+            set
+            {
+                var p = Vader5ProMotorCalibration.Current;
+                int v = Math.Clamp(value, 0, 64);
+                if (p.TriggerRight.MinDrive == v) return;
+                Vader5ProMotorCalibration.SetProfile(p with {
+                    TriggerRight = p.TriggerRight with { MinDrive = v } });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightMinDrive));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorCalibrationCsv));
+            }
+        }
+
+
+        // Fidelity estimates source intensity; a peak-boost is explicitly
+        // separate. Default false, including on upgrades from older XML.
+        private bool _flydigiVader5ProTransientEnhancement;
+        public bool FlydigiVader5ProTransientEnhancement
+        {
+            get => _flydigiVader5ProTransientEnhancement;
+            set
+            {
+                if (SetProperty(ref _flydigiVader5ProTransientEnhancement, value))
+                    Vader5ProFidelitySettings.SetTransientEnhancement(value);
+            }
+        }
+
+        /// <summary>Three attenuation-only spectral weights. Neutral 100/100/100
+        /// until measured frequency-response data is available.</summary>
+        public string FlydigiVader5ProBandWeightsCsv
+        {
+            get => Vader5ProFidelitySettings.ToCsv(Vader5ProFidelitySettings.CurrentBands);
+            set
+            {
+                Vader5ProFidelitySettings.SetBands(
+                    Vader5ProFidelitySettings.ParseCsv(value));
+                OnPropertyChanged(nameof(FlydigiVader5ProBandWeightsCsv));
+                OnPropertyChanged(nameof(FlydigiVader5ProLowBandPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProMidBandPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProHighBandPercent));
+            }
+        }
+
+        public int FlydigiVader5ProLowBandPercent
+        {
+            get => Vader5ProFidelitySettings.CurrentBands.LowPercent;
+            set
+            {
+                var p = Vader5ProFidelitySettings.CurrentBands;
+                Vader5ProFidelitySettings.SetBands(p with {
+                    LowPercent = Math.Clamp(value, 0, 100) });
+                OnPropertyChanged(nameof(FlydigiVader5ProLowBandPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProBandWeightsCsv));
+            }
+        }
+
+        public int FlydigiVader5ProMidBandPercent
+        {
+            get => Vader5ProFidelitySettings.CurrentBands.MidPercent;
+            set
+            {
+                var p = Vader5ProFidelitySettings.CurrentBands;
+                Vader5ProFidelitySettings.SetBands(p with {
+                    MidPercent = Math.Clamp(value, 0, 100) });
+                OnPropertyChanged(nameof(FlydigiVader5ProMidBandPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProBandWeightsCsv));
+            }
+        }
+
+        public int FlydigiVader5ProHighBandPercent
+        {
+            get => Vader5ProFidelitySettings.CurrentBands.HighPercent;
+            set
+            {
+                var p = Vader5ProFidelitySettings.CurrentBands;
+                Vader5ProFidelitySettings.SetBands(p with {
+                    HighPercent = Math.Clamp(value, 0, 100) });
+                OnPropertyChanged(nameof(FlydigiVader5ProHighBandPercent));
+                OnPropertyChanged(nameof(FlydigiVader5ProBandWeightsCsv));
+            }
+        }
+
+        /// <summary>Four monotone 9-point HID response LUTs; saved in app
+        /// settings. A failed or absent legacy value restores identity.</summary>
+        public string FlydigiVader5ProMotorLutCsv
+        {
+            get => Vader5ProMotorResponseLut.ToCsv(Vader5ProMotorResponseLut.Current);
+            set
+            {
+                Vader5ProMotorResponseLut.SetProfile(
+                    Vader5ProMotorResponseLut.ParseCsv(value));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorLutCsv));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightLut));
+            }
+        }
+
+        public string FlydigiVader5ProGripLeftLut
+        {
+            get => Vader5ProMotorResponseLut.Current.GripLeft.ToCsv();
+            set
+            {
+                if (!Vader5ProMotorResponseLut.Curve.TryParse(value, out var curve))
+                {
+                    // Invalid partial edits never reach the native HID worker.
+                    OnPropertyChanged(nameof(FlydigiVader5ProGripLeftLut));
+                    return;
+                }
+                var p = Vader5ProMotorResponseLut.Current;
+                Vader5ProMotorResponseLut.SetProfile(p with { GripLeft = curve });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripLeftLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorLutCsv));
+            }
+        }
+
+        public string FlydigiVader5ProGripRightLut
+        {
+            get => Vader5ProMotorResponseLut.Current.GripRight.ToCsv();
+            set
+            {
+                if (!Vader5ProMotorResponseLut.Curve.TryParse(value, out var curve))
+                {
+                    // Invalid partial edits never reach the native HID worker.
+                    OnPropertyChanged(nameof(FlydigiVader5ProGripRightLut));
+                    return;
+                }
+                var p = Vader5ProMotorResponseLut.Current;
+                Vader5ProMotorResponseLut.SetProfile(p with { GripRight = curve });
+                OnPropertyChanged(nameof(FlydigiVader5ProGripRightLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorLutCsv));
+            }
+        }
+
+        public string FlydigiVader5ProTriggerLeftLut
+        {
+            get => Vader5ProMotorResponseLut.Current.TriggerLeft.ToCsv();
+            set
+            {
+                if (!Vader5ProMotorResponseLut.Curve.TryParse(value, out var curve))
+                {
+                    // Invalid partial edits never reach the native HID worker.
+                    OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftLut));
+                    return;
+                }
+                var p = Vader5ProMotorResponseLut.Current;
+                Vader5ProMotorResponseLut.SetProfile(p with { TriggerLeft = curve });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerLeftLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorLutCsv));
+            }
+        }
+
+        public string FlydigiVader5ProTriggerRightLut
+        {
+            get => Vader5ProMotorResponseLut.Current.TriggerRight.ToCsv();
+            set
+            {
+                if (!Vader5ProMotorResponseLut.Curve.TryParse(value, out var curve))
+                {
+                    // Invalid partial edits never reach the native HID worker.
+                    OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightLut));
+                    return;
+                }
+                var p = Vader5ProMotorResponseLut.Current;
+                Vader5ProMotorResponseLut.SetProfile(p with { TriggerRight = curve });
+                OnPropertyChanged(nameof(FlydigiVader5ProTriggerRightLut));
+                OnPropertyChanged(nameof(FlydigiVader5ProMotorLutCsv));
+            }
+        }
+
+        public string FlydigiVader5ProStatus => FlydigiVader5ProHidWriter.Status;
+
+        // The test level is the desired input before four-motor LUT
+        // compensation. Set identity LUT first to measure raw motor response.
+        private int _flydigiVader5ProTestStrength = 160;
+        public int FlydigiVader5ProTestStrength
+        {
+            get => _flydigiVader5ProTestStrength;
+            set => SetProperty(ref _flydigiVader5ProTestStrength,
+                Math.Clamp(value, 0, 255));
+        }
+
+        // A single explicit channel at a time, 400ms at user-selected level.
+        // The worker refuses output if two physical pads are present.
+        private IRelayCommand _TestVader5ProLeftGripCommand;
+        public IRelayCommand TestVader5ProLeftGripCommand =>
+            _TestVader5ProLeftGripCommand ??= new RelayCommand(() =>
+                FlydigiVader5ProHidWriter.PulseTestMotor(0, (byte)FlydigiVader5ProTestStrength));
+        private IRelayCommand _TestVader5ProRightGripCommand;
+        public IRelayCommand TestVader5ProRightGripCommand =>
+            _TestVader5ProRightGripCommand ??= new RelayCommand(() =>
+                FlydigiVader5ProHidWriter.PulseTestMotor(1, (byte)FlydigiVader5ProTestStrength));
+        private IRelayCommand _TestVader5ProLeftTriggerCommand;
+        public IRelayCommand TestVader5ProLeftTriggerCommand =>
+            _TestVader5ProLeftTriggerCommand ??= new RelayCommand(() =>
+                FlydigiVader5ProHidWriter.PulseTestMotor(2, (byte)FlydigiVader5ProTestStrength));
+        private IRelayCommand _TestVader5ProRightTriggerCommand;
+        public IRelayCommand TestVader5ProRightTriggerCommand =>
+            _TestVader5ProRightTriggerCommand ??= new RelayCommand(() =>
+                FlydigiVader5ProHidWriter.PulseTestMotor(3, (byte)FlydigiVader5ProTestStrength));
 
         private bool _gKeysEnabled;
 

@@ -3339,11 +3339,25 @@ namespace PadForge.Common.Input
         /// the CURRENT feed position, which a reorder moves with its
         /// controller. The level is read before its time, the reverse of the
         /// pacing thread's writes. Any thread.</summary>
-        internal long PersonaHapticLevel(int slot, long nowMs)
+        internal long PersonaHapticLevel(int slot, long nowMs, bool lowLatency = false)
+            => PersonaHapticLevel(slot, nowMs, lowLatency, out _);
+
+        private long PersonaHapticLevel(int slot, long nowMs, bool lowLatency, out long highBand)
         {
+            highBand = 0;
             if ((uint)slot >= MaxPads) return 0L;
             var feed = Volatile.Read(ref _personaAudioFeeds[slot]);
             if (feed == null) return 0L;
+            bool fast = lowLatency && FlydigiVader5ProHidWriter.Enabled;
+            if (fast)
+            {
+                // Grip and optional trigger texture must describe the same PCM callback.
+                var sample = feed.HapticFastLevels.Read();
+                if (FlydigiVader5ProHidWriter.EnhancedHapticsEnabled
+                    && FlydigiVader5ProHidWriter.SpectralTriggerAssistEnabled)
+                    highBand = sample.At(nowMs, highBand: true);
+                return sample.At(nowMs, highBand: false);
+            }
             long level = Volatile.Read(ref feed.HapticLevel);
             long levelMs = Volatile.Read(ref feed.HapticLevelMs);
             return PersonaHapticRumble.Fresh(level, levelMs, nowMs);
@@ -3356,11 +3370,21 @@ namespace PadForge.Common.Input
         /// the device takes it (<see cref="PersonaHapticRumble.TakesRumble"/>),
         /// else <paramref name="scratch"/>. Any thread, with a scratch of the
         /// caller's own.</summary>
-        internal Vibration WithPersonaHaptics(int slot, Guid device, Vibration raw, Vibration scratch, long nowMs)
+        internal Vibration WithPersonaHaptics(int slot, Guid device, Vibration raw, Vibration scratch,
+            long nowMs, bool lowLatency = false)
+            => WithPersonaHaptics(slot, device, raw, scratch, nowMs, out _, lowLatency);
+
+        private Vibration WithPersonaHaptics(int slot, Guid device, Vibration raw, Vibration scratch,
+            long nowMs, out long highBand, bool lowLatency)
         {
-            long level = PersonaHapticLevel(slot, nowMs);
-            if (level == 0L || !PersonaHapticRumble.TakesRumble(slot, device, nowMs)) return raw;
-            return PersonaHapticRumble.Merge(raw, level, scratch);
+            long level = PersonaHapticLevel(slot, nowMs, lowLatency, out highBand);
+            if ((level | highBand) == 0L) return raw;
+            if (!PersonaHapticRumble.TakesRumble(slot, device, nowMs))
+            {
+                highBand = 0L;
+                return raw;
+            }
+            return level == 0L ? raw : PersonaHapticRumble.Merge(raw, level, scratch);
         }
 
         /// <summary><paramref name="pack"/> with the slot's persona haptics

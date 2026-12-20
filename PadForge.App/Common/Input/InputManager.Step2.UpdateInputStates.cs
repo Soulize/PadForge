@@ -974,7 +974,10 @@ namespace PadForge.Common.Input
                 // it was loaded, so its cache is made here too.
                 bool falconRow = ud.Device is PadForge.Common.Input.Falcon.FalconDevice;
                 bool gainedRumble = NeedsARumbleCache(ud);
-                if (ud.Device == null || (!falconRow && !gainedRumble && !PadForge.Common.Input.Peripherals.PeripheralOutputs.TakesHaptics(ud)))
+                bool vaderRow = FlydigiVader5ProHidWriter.Enabled
+                    && FlydigiVader5ProHidWriter.IsDevice(ud.VendorId, ud.ProdId);
+                if (ud.Device == null || (!falconRow && !vaderRow && !gainedRumble
+                    && !PadForge.Common.Input.Peripherals.PeripheralOutputs.TakesHaptics(ud)))
                     return;
                 // A haptic row's stored level is zeroed with its new cache,
                 // whether or not the row gained SDL rumble as well.
@@ -999,6 +1002,8 @@ namespace PadForge.Common.Input
             // require ud.Device != null so we know the controller is
             // currently connected.
             bool isXboxImpulse = XboxControllerIdentity.IsImpulseTriggerDevice(ud.VendorId, ud.ProdId);
+            bool isVader = FlydigiVader5ProHidWriter.Enabled
+                && FlydigiVader5ProHidWriter.IsDevice(ud.VendorId, ud.ProdId);
             // Native vendor FFB (Logitech / Fanatec wheels + Fanatec pedals) is
             // written via a custom HID output report (RawHidOutput), bypassing
             // SDL. These devices don't necessarily advertise standard HID
@@ -1032,12 +1037,12 @@ namespace PadForge.Common.Input
             // passes the SDL gate with no SDL rumble of its own.
             var falcon = ud.Device as PadForge.Common.Input.Falcon.FalconDevice;
             bool isFalcon = falcon != null;
-            if (!isXboxImpulse && !isVendorFfb && !isPadixConverter && !isBlissBox && !isPeripheralHaptic)
+            if (!isVader && !isXboxImpulse && !isVendorFfb && !isPadixConverter && !isBlissBox && !isPeripheralHaptic)
             {
                 if (ud.Device == null || (!isFalcon && !ud.Device.HasRumble && !ud.Device.HasHaptic))
                     return;
             }
-            else if ((isXboxImpulse || isPadixConverter || isBlissBox || isPeripheralHaptic) && ud.Device == null)
+            else if ((isVader || isXboxImpulse || isPadixConverter || isBlissBox || isPeripheralHaptic) && ud.Device == null)
             {
                 return;
             }
@@ -1143,7 +1148,8 @@ namespace PadForge.Common.Input
                             ud.ForceFeedbackState.StopDeviceForces(relayed);
                     }
                 }
-                else if (!isVendorFfb && ud.Device != null && ud.ForceFeedbackState.IsActive
+                else if (!isVendorFfb && ud.Device != null
+                    && (ud.ForceFeedbackState.IsActive || isVader)
                     && System.Threading.Monitor.TryEnter(ud.OutputSync))
                 {
                     // A native rumble device also needs a final zero after its
@@ -1154,7 +1160,11 @@ namespace PadForge.Common.Input
                         if (!RemoteLinkOutputRouter.IsClaimedByPeer(ud.DevicePath)
                             && !RemoteLinkOutputRouter.PeerWroteLast(ud.DevicePath))
                         {
-                            if (isXboxImpulse)
+                            if (isVader)
+                            {
+                                FlydigiVader5ProHidWriter.StopDevice(ud);
+                            }
+                            else if (isXboxImpulse)
                             {
                                 XboxImpulseHidWriter.Write(ud, 0, 0, 0, 0, force: true);
                                 ud.ForceFeedbackState.TryRecordXboxImpulseSnapshot(0, 0, 0, 0);
@@ -1217,6 +1227,9 @@ namespace PadForge.Common.Input
             // has it (no sensible way to combine two polar directions).
             ushort combinedL = 0, combinedR = 0;
             ushort combinedLT = 0, combinedRT = 0;
+            // High-band PCM is a FALLBACK, never a substitute for a game's
+            // native trigger/macro/adaptive-trigger vibration instructions.
+            ushort spectralAssistLT = 0, spectralAssistRT = 0;
             Vibration directionalSource = null;
             PadSetting firstPadSetting = null;
             // The setting belonging to whichever device actually produced the
@@ -1264,9 +1277,22 @@ namespace PadForge.Common.Input
                 // they play, and this device's gain, motor strengths and swap
                 // apply to them below.
                 if (_personaHapticScratch == null) _personaHapticScratch = new Vibration();
-                raw = WithPersonaHaptics(padIndex, ud.InstanceGuid, raw, _personaHapticScratch, hapticNow);
+                raw = WithPersonaHaptics(padIndex, ud.InstanceGuid, raw,
+                    _personaHapticScratch, hapticNow, out long bands, lowLatency: isVader);
 
                 var devicePs = us.GetPadSetting();
+
+                if (bands != 0)
+                {
+                    // High-frequency texture supplements otherwise-idle triggers
+                    // at 35% of the detected PCM band on the same side.
+                    ushort hL = (ushort)(PadForge.Engine.Common.LfeOutputState.Low(bands) * 35 / 100);
+                    ushort hR = (ushort)(PadForge.Engine.Common.LfeOutputState.High(bands) * 35 / 100);
+                    ScaleTriggerRumbleForDevice(hL, hR, devicePs,
+                        out ushort assistL, out ushort assistR);
+                    if (assistL > spectralAssistLT) spectralAssistLT = assistL;
+                    if (assistR > spectralAssistRT) spectralAssistRT = assistR;
+                }
 
                 // Macro rumble layers on top of game force via max() so
                 // user-driven feedback is always felt even mid-game-rumble.
@@ -1346,7 +1372,7 @@ namespace PadForge.Common.Input
                 // the slot's output trigger axes, scaled through the same
                 // per-device impulse chain as game trigger rumble, then
                 // max-combined like every other trigger source.
-                if (ud.Device != null && ud.Device.HasRumbleTriggers
+                if (ud.Device != null && (ud.Device.HasRumbleTriggers || isVader)
                     && devicePs != null && devicePs.AtVibrationToImpulseEnabled == "1"
                     && UserEffectsDispatcher.TryGetInboundTriggerEffects(padIndex, atLeftBlock, atRightBlock))
                 {
@@ -1566,6 +1592,23 @@ namespace PadForge.Common.Input
                 if (changedHands && sessionRumbles && ud.Device != null)
                     ud.ForceFeedbackState.StopDeviceForces(ud.Device);
                 if (sessionRumbles) return;
+            }
+
+            if (isVader)
+            {
+                // Four separate 16-bit channels arrive here, after the
+                // game's DualSense PCM envelope, macros, gain and adaptive
+                // trigger vibration have been merged. The dedicated worker
+                // coalesces them to 8-bit 0x12 HID packets at <=33 Hz; never
+                // run HID I/O on the 1 kHz input/poll thread.
+                var vaderMix = Vader5ProHapticMixer.Mix(
+                    combinedL, combinedR, combinedLT, combinedRT,
+                    spectralAssistLT, spectralAssistRT,
+                    FlydigiVader5ProHidWriter.SpectralTriggerAssistEnabled);
+                FlydigiVader5ProHidWriter.Submit(ud,
+                    vaderMix.GripLeft, vaderMix.GripRight,
+                    vaderMix.TriggerLeft, vaderMix.TriggerRight);
+                return;
             }
 
             if (isXboxImpulse)
@@ -2393,14 +2436,23 @@ namespace PadForge.Common.Input
                     var us = _padIndexBuffer[i];
                     if (us == null) continue;
                     var devicePs = us.GetPadSetting();
-                    // The hardware path's persona haptics layer (discussion
-                    // #522), so the meters show what each device is sent.
-                    var rowRaw = WithPersonaHaptics(padIndex, us.InstanceGuid, raw, _personaHapticMeterScratch, meterNow);
+                    // The selected Vader 5 Pro's fast envelope must be the
+                    // same as the actual motor output. Other devices keep
+                    // the existing persona loudness follower unchanged.
+                    var onlineForMeter = (FlydigiVader5ProHidWriter.Enabled
+                        || devicePs?.SteeringAngleRumbleEnabled == "1")
+                        ? FindFirstDeviceByInstanceGuid(us.InstanceGuid) : null;
+                    bool fastVaderMeter = FlydigiVader5ProHidWriter.Enabled
+                        && onlineForMeter != null
+                        && FlydigiVader5ProHidWriter.IsDevice(
+                            onlineForMeter.VendorId, onlineForMeter.ProdId);
+                    var rowRaw = WithPersonaHaptics(padIndex, us.InstanceGuid,
+                        raw, _personaHapticMeterScratch, meterNow, lowLatency: fastVaderMeter);
                     // Rebuild from the baseline for each device. The previous device
                     // can have a different axis, strength, or enabled state.
                     withMacro = ResolveUserRumble(padIndex, devicePs, rowRaw, _macroRumbleScratch,
                         devicePs?.SteeringAngleRumbleEnabled == "1"
-                        && SupportsSteeringAngleRumble(FindFirstDeviceByInstanceGuid(us.InstanceGuid)));
+                        && SupportsSteeringAngleRumble(onlineForMeter));
 
                     if (_constantForceScratch == null) _constantForceScratch = new Vibration();
                     var effective = ConstantForceEvaluator.Resolve(withMacro, devicePs, _constantForceScratch);

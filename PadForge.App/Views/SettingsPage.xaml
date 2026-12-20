@@ -1146,6 +1146,181 @@
                                                                   AutomationProperties.AutomationId="Reset_SettingsViewModel_FlydigiEnhancedProtocol_158"/>
                                     </controls:SettingRow>
                                 </controls:SettingItem>
+                                <controls:SettingItem>
+                                    <StackPanel Margin="20,6,20,6">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <CheckBox VerticalAlignment="Center"
+                                  Content="Experimental: Vader 5 Pro native four-motor rumble"
+                                  Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                  ToolTip="Direct 37D7:2401 vendor HID output; independently controls two grip and two trigger motors. Supports one pad only. Disable when Flydigi Space Station holds exclusive access."
+                                  IsChecked="{Binding FlydigiVader5ProFourMotorEnabled}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,12">
+                        <TextBlock Text="Motor output interval" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Margin="0,0,8,0"/>
+                        <Slider Width="160" Minimum="10" Maximum="60"
+                                TickFrequency="5" IsSnapToTickEnabled="True"
+                                Value="{Binding FlydigiVader5ProOutputIntervalMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                ToolTip="30 ms recommended; below 30 ms is experimental and can overwhelm the receiver firmware."/>
+                        <TextBlock Text="{Binding FlydigiVader5ProOutputIntervalMs, StringFormat={}{0} ms}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,7">
+                        <TextBlock Text="Motor test strength" Width="129" VerticalAlignment="Center"/>
+                        <Slider Width="200" Minimum="0" Maximum="255" TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                Value="{Binding FlydigiVader5ProTestStrength, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                ToolTip="Desired 0-255 level before the motor response LUT. To measure raw device response, set LUTs to identity and Gain/Gamma/Floor to neutral."/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTestStrength, StringFormat={}{0}/255}"
+                                   Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,12">
+                        <Button Content="Test left grip" Command="{Binding TestVader5ProLeftGripCommand}" IsEnabled="{Binding FlydigiVader5ProFourMotorEnabled}" Margin="0,0,8,0"/>
+                        <Button Content="Test right grip" Command="{Binding TestVader5ProRightGripCommand}" IsEnabled="{Binding FlydigiVader5ProFourMotorEnabled}" Margin="0,0,8,0"/>
+                        <Button Content="Test left trigger" Command="{Binding TestVader5ProLeftTriggerCommand}" IsEnabled="{Binding FlydigiVader5ProFourMotorEnabled}" Margin="0,0,8,0"/>
+                        <Button Content="Test right trigger" Command="{Binding TestVader5ProRightTriggerCommand}" IsEnabled="{Binding FlydigiVader5ProFourMotorEnabled}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,6">
+                        <CheckBox Content="DualSense Fidelity (fast PCM, no default peak boost)"
+                                  IsChecked="{Binding FlydigiVader5ProEnhancedHapticsEnabled}"
+                                  ToolTip="Preserves original PCM RMS and natural event durations. No 1.4x gain, artificial 6/10ms hit, or default peak expansion. Off uses the original 8ms RMS compatibility path."/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,12">
+                        <CheckBox Content="Optional transient impact boost (not faithful)"
+                                  IsChecked="{Binding FlydigiVader5ProTransientEnhancement}"
+                                  ToolTip="Extra 1ms peak emphasis for impacts; disabled by default because it may exceed DualSense-authored strength. Only applies in Fidelity mode."/>
+                    </StackPanel>
+                    <TextBlock Text="Frequency compensation (LOW &lt;120 Hz | MID 120-400 Hz | HIGH &gt;400 Hz)"
+                               FontWeight="SemiBold" Margin="20,0,0,6"/>
+                    <TextBlock Text="Three non-boosting band weights. Defaults 100% each = raw PCM RMS; attenuate only with measured reference data. These are not auto-calibrated DualSense coefficients."
+                               TextWrapping="Wrap" Margin="20,0,0,6"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,12">
+                        <TextBlock Text="Low" Width="38" VerticalAlignment="Center"/>
+                        <Slider Width="95" Minimum="0" Maximum="100" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProLowBandPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProLowBandPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Mid" Width="38" VerticalAlignment="Center"/>
+                        <Slider Width="95" Minimum="0" Maximum="100" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProMidBandPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProMidBandPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="High" Width="38" VerticalAlignment="Center"/>
+                        <Slider Width="95" Minimum="0" Maximum="100" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProHighBandPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProHighBandPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,12">
+                        <CheckBox Content="Optional high-frequency PCM trigger assist"
+                                  IsChecked="{Binding FlydigiVader5ProSpectralTriggerAssist}"
+                                  ToolTip="Only fills silent trigger channels. Native trigger rumble and adaptive-trigger effects always win."/>
+                    </StackPanel>
+                    <TextBlock Text="Vader 5 Pro: independent four-motor calibration"
+                               FontWeight="SemiBold" Margin="20,0,0,6"/>
+                    <TextBlock Text="Gain: 0-200%; Gamma: 100% = linear, lower values boost weak feedback; Floor: minimum drive while active. Zero always stops."
+                               TextWrapping="Wrap" Margin="20,0,0,8"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,6">
+                        <TextBlock Text="Left grip" Width="82" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gain" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="0" Maximum="200" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProGripLeftGainPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProGripLeftGainPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gamma" Width="50" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="50" Maximum="180" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProGripLeftGammaPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProGripLeftGammaPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Floor" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="80" Minimum="0" Maximum="64" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProGripLeftMinDrive, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProGripLeftMinDrive, StringFormat={}{0}/255}"
+                                   Width="53" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,6">
+                        <TextBlock Text="Right grip" Width="82" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gain" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="0" Maximum="200" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProGripRightGainPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProGripRightGainPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gamma" Width="50" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="50" Maximum="180" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProGripRightGammaPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProGripRightGammaPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Floor" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="80" Minimum="0" Maximum="64" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProGripRightMinDrive, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProGripRightMinDrive, StringFormat={}{0}/255}"
+                                   Width="53" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,6">
+                        <TextBlock Text="Left trigger" Width="82" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gain" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="0" Maximum="200" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProTriggerLeftGainPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTriggerLeftGainPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gamma" Width="50" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="50" Maximum="180" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProTriggerLeftGammaPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTriggerLeftGammaPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Floor" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="80" Minimum="0" Maximum="64" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProTriggerLeftMinDrive, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTriggerLeftMinDrive, StringFormat={}{0}/255}"
+                                   Width="53" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,6">
+                        <TextBlock Text="Right trigger" Width="82" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gain" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="0" Maximum="200" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProTriggerRightGainPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTriggerRightGainPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gamma" Width="50" VerticalAlignment="Center"/>
+                        <Slider Width="90" Minimum="50" Maximum="180" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProTriggerRightGammaPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTriggerRightGammaPercent, StringFormat={}{0}%}" Width="47" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Floor" Width="36" VerticalAlignment="Center"/>
+                        <Slider Width="80" Minimum="0" Maximum="64" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding FlydigiVader5ProTriggerRightMinDrive, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Text="{Binding FlydigiVader5ProTriggerRightMinDrive, StringFormat={}{0}/255}"
+                                   Width="53" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="For faithful intensity, keep Gain 100%, Gamma 100%, Floor 0. The sliders deliberately modify intensity; use the response LUT for measured motor compensation."
+                               TextWrapping="Wrap" Margin="20,4,0,10"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="Measured actuator response LUTs (9 knots per motor)"
+                               FontWeight="SemiBold" Margin="20,4,0,6"/>
+                    <TextBlock Text="Each CSV lists native HID command levels at desired intensities 0%, 12.5%, ... 100%. Values must be monotone, 0-255, first value 0. Identity until physically measured."
+                               TextWrapping="Wrap" Margin="20,0,0,8"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,5">
+                        <TextBlock Text="Left grip" Width="90" VerticalAlignment="Center"/>
+                        <TextBox Width="400" Text="{Binding FlydigiVader5ProGripLeftLut, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,5">
+                        <TextBlock Text="Right grip" Width="90" VerticalAlignment="Center"/>
+                        <TextBox Width="400" Text="{Binding FlydigiVader5ProGripRightLut, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,5">
+                        <TextBlock Text="Left trigger" Width="90" VerticalAlignment="Center"/>
+                        <TextBox Width="400" Text="{Binding FlydigiVader5ProTriggerLeftLut, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,9">
+                        <TextBlock Text="Right trigger" Width="90" VerticalAlignment="Center"/>
+                        <TextBox Width="400" Text="{Binding FlydigiVader5ProTriggerRightLut, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,12">
+                        <Button Content="Import fidelity calibration JSON"
+                                Click="ImportVaderFidelity_Click" Margin="0,0,10,0"/>
+                        <Button Content="Export fidelity calibration JSON"
+                                Click="ExportVaderFidelity_Click"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding FlydigiVader5ProStatus}"
+                               common:LiveText.Polite="True" Margin="20,0,0,10"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </controls:SettingItem>
                                 <!-- Logitech G-keys (#454): which of the seven cases the
                                      machine is in, so a quiet G-key is never a mystery. -->
                                 <controls:SettingItem>
