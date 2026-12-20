@@ -1166,6 +1166,16 @@
                         <TextBlock Text="{Binding FlydigiVader5ProOutputIntervalMs, StringFormat={}{0} ms}"
                                    VerticalAlignment="Center" Margin="8,0,0,0"/>
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="20,0,0,8">
+                        <TextBlock Text="Fidelity PCM updates" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,8,0"/>
+                        <Slider Width="160" Minimum="3" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True"
+                                IsEnabled="{Binding FlydigiVader5ProEnhancedHapticsEnabled}"
+                                Value="{Binding FlydigiVader5ProPcmIntervalMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                ToolTip="Minimum spacing for steep PCM changes. Gradual changes are coalesced. If the receiver drops reports, increase this toward the ordinary report interval."/>
+                        <TextBlock Text="{Binding FlydigiVader5ProPcmIntervalMs, StringFormat={}{0} ms}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="20,0,0,7">
                         <TextBlock Text="Motor test strength" Width="129" VerticalAlignment="Center"/>
                         <Slider Width="200" Minimum="0" Maximum="255" TickFrequency="1"

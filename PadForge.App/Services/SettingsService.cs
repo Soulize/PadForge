@@ -2662,6 +2662,7 @@ namespace PadForge.Services
             vm.FlydigiEnhancedProtocol = appSettings.FlydigiEnhancedProtocol;
             vm.FlydigiVader5ProFourMotorEnabled = appSettings.FlydigiVader5ProFourMotorEnabled;
             vm.FlydigiVader5ProOutputIntervalMs = appSettings.FlydigiVader5ProOutputIntervalMs;
+            vm.FlydigiVader5ProPcmIntervalMs = appSettings.FlydigiVader5ProPcmIntervalMs;
             vm.FlydigiVader5ProEnhancedHapticsEnabled = appSettings.FlydigiVader5ProEnhancedHapticsEnabled;
             vm.FlydigiVader5ProSpectralTriggerAssist = appSettings.FlydigiVader5ProSpectralTriggerAssist;
             vm.FlydigiVader5ProMotorCalibrationCsv = appSettings.FlydigiVader5ProMotorCalibrationCsv;
@@ -5646,6 +5647,7 @@ namespace PadForge.Services
                 FlydigiEnhancedProtocol = vm.FlydigiEnhancedProtocol,
                 FlydigiVader5ProFourMotorEnabled = vm.FlydigiVader5ProFourMotorEnabled,
                 FlydigiVader5ProOutputIntervalMs = vm.FlydigiVader5ProOutputIntervalMs,
+                FlydigiVader5ProPcmIntervalMs = vm.FlydigiVader5ProPcmIntervalMs,
                 FlydigiVader5ProEnhancedHapticsEnabled = vm.FlydigiVader5ProEnhancedHapticsEnabled,
                 FlydigiVader5ProSpectralTriggerAssist = vm.FlydigiVader5ProSpectralTriggerAssist,
                 FlydigiVader5ProMotorCalibrationCsv = vm.FlydigiVader5ProMotorCalibrationCsv,
@@ -8688,6 +8690,9 @@ namespace PadForge.Services
         /// Default 30ms, constrained to 10..60ms by SettingsViewModel.</summary>
         [XmlElement]
         public int FlydigiVader5ProOutputIntervalMs { get; set; } = 30;
+
+        [XmlElement]
+        public int FlydigiVader5ProPcmIntervalMs { get; set; } = PadForge.Common.Input.FlydigiVader5ProHidWriter.DefaultPcmIntervalMs;
 
         /// <summary>Fast Vader-only PCM renderer. Defaults on within the
         /// opt-in vendor writer; the legacy 8ms RMS path stays selectable.</summary>

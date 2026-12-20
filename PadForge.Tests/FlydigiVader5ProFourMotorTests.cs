@@ -426,8 +426,11 @@ namespace PadForge.Tests
                 code, StringComparison.Ordinal);
             Assert.Contains("FlydigiVader5ProHidWriter.EnabledChanged -= OnPeripheralOutputsChanged;",
                 code, StringComparison.Ordinal);
-            Assert.Contains("SyncTabVisibility(); // native capabilities can change in Settings",
-                code, StringComparison.Ordinal);
+            int handler = code.IndexOf("private void OnPeripheralOutputsChanged()", StringComparison.Ordinal);
+            Assert.True(handler >= 0);
+            int handlerEnd = code.IndexOf("\n        }", handler, StringComparison.Ordinal);
+            Assert.True(handlerEnd > handler);
+            Assert.Contains("SyncTabVisibility();", code[handler..handlerEnd], StringComparison.Ordinal);
         }
 
         [Fact]

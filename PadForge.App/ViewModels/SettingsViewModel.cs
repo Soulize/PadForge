@@ -1857,6 +1857,18 @@ namespace PadForge.ViewModels
             }
         }
 
+        private int _flydigiVader5ProPcmIntervalMs = FlydigiVader5ProHidWriter.DefaultPcmIntervalMs;
+        public int FlydigiVader5ProPcmIntervalMs
+        {
+            get => _flydigiVader5ProPcmIntervalMs;
+            set
+            {
+                int safe = Math.Clamp(value, FlydigiVader5ProHidWriter.StopEdgeMinIntervalMs, 60);
+                if (SetProperty(ref _flydigiVader5ProPcmIntervalMs, safe))
+                    FlydigiVader5ProHidWriter.SetPcmIntervalMs(safe);
+            }
+        }
+
         private bool _flydigiVader5ProEnhancedHapticsEnabled = true;
         public bool FlydigiVader5ProEnhancedHapticsEnabled
         {

@@ -32,9 +32,11 @@ def between(text, begin, end):
 
 def build(revision, directory, dotnet):
     directory.mkdir()
+    has_pcm_rate = False
     for name in ("Vader5ProHapticConverter", "Vader5ProFidelityCalibration", "FlydigiVader5ProHidWriter"):
         text = source(revision, INPUT + name + ".cs")
         if name == "FlydigiVader5ProHidWriter":
+            has_pcm_rate = "bool trackPcmEnvelope" in text
             wait = "Wake.WaitOne(waitMs);"
             if text.count(wait) != 1:
                 raise RuntimeError("Expected the native HID worker's single OS wait")
@@ -72,10 +74,53 @@ def build(revision, directory, dotnet):
     shutil.copyfile(HERE / "Replay.cs", directory / "Replay.cs")
     (directory / "Replay.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+        f'<DefineConstants>{"PCM_ENVELOPE_RATE" if has_pcm_rate else ""}</DefineConstants>'
         '<TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>'
         '<NuGetAudit>false</NuGetAudit></PropertyGroup></Project>', encoding="utf-8")
     subprocess.run([dotnet, "build", str(directory / "Replay.csproj"), "-c", "Release", "-v:q"], check=True)
     return directory / "bin/Release/net10.0/Replay.dll"
+
+
+# Times in ms, peak signed amplitude (not normalized per recording), carrier Hz.
+TRIANGLES = {
+    "triangle-slow": (24, 190, 190, .75, 200.),
+    "triangle-fast": (24, 22, 22, .78, 240.),
+    "triangle-weak": (24, 92, 92, .045, 162.),
+    "triangle-asymmetric": (24, 31, 113, .50, 125.),
+    "triangle-holdout": (31, 47, 64, .23, 287.),
+}
+
+
+def triangle_level(name, time_ms):
+    start, up, down, peak, _ = TRIANGLES[name]
+    t = time_ms - start
+    return peak*max(0., min(t/up, (up+down-t)/down))
+
+
+def triangle_pcm(name):
+    start, up, down, _, hz = TRIANGLES[name]
+    n = (start+up+down+40)*48
+    pcm = array.array("h", [0]) * (4*n)
+    for i in range(n):
+        t = i/48
+        x = triangle_level(name, t)*math.sin(2*math.pi*hz*t/1000+.26)
+        pcm[i*4+2] = round(x*32767)
+    if sys.byteorder != "little": pcm.byteswap()
+    return pcm.tobytes()
+
+
+def triangle_metrics(name, trace):
+    start,up,down,_,_ = TRIANGLES[name]
+    y = [r["grip_left"] for r in trace]
+    ideal = [triangle_level(name,t)*255/math.sqrt(2) for t in range(len(y))]
+    def segment(first,last):
+        return statistics.mean(abs(y[t]-ideal[t]) for t in range(first,last))
+    region=y[start:start+up+down+1]
+    top=max(region)
+    tops=[start+i for i,v in enumerate(region) if v==top]
+    return (segment(start,start+up), segment(start+up,start+up+down),
+            top, round(max(ideal),2), round(statistics.mean(tops)-(start+up),2),
+            len(set(y[start:start+up+1])),len(set(y[start+up:start+up+down+1])))
 
 
 def fixture(name):
@@ -204,37 +249,55 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--original",default=ORIGINAL); ap.add_argument("--candidate",default="WORKTREE")
     ap.add_argument("--dotnet",default="dotnet"); ap.add_argument("--out",type=Path,required=True)
-    ap.add_argument("--wav",type=Path,help="Also replay your own four-channel s16le / 48 kHz recording.")
+    ap.add_argument("--wav",type=Path,action="append",default=[],help="Also replay this four-channel s16le / 48 kHz WAV. Repeatable.")
+    ap.add_argument("--only",nargs="+",help="Select fixture names, including external-<WAV filename stem>.")
+    ap.add_argument("--callbacks",nargs="+",type=int,default=[4,8,12],help="Audio packet durations in ms.")
     ap.add_argument("--interval",type=int,choices=range(10,61),default=30)
+    ap.add_argument("--pcm-interval",type=int,default=0,help="Override the candidate's dedicated PCM report interval. Default uses its real application setting.")
     ap.add_argument("--assist",action="store_true",help="Enable high-band trigger assist on both revisions.")
     args = ap.parse_args(); out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
-    inputs = [(n,fixture(n)) for n in ("reference","holdout","left-only","abrupt-end","explicit-end","jittered-steady")]
-    if args.wav: inputs.append(("recorded",read_wave(args.wav)))
+    internal = ("reference","holdout","left-only","abrupt-end","explicit-end","jittered-steady")
+    inputs = [(n,fixture(n)) for n in internal] + [(n,triangle_pcm(n)) for n in TRIANGLES]
+    for path in args.wav:
+        name = "external-" + path.stem
+        if any(n==name for n,_ in inputs): raise ValueError("Duplicate input WAV name: " + name)
+        inputs.append((name, read_wave(path)))
+    if args.only: inputs = [(name,pcm) for name,pcm in inputs if name in args.only]
+    if not inputs: raise ValueError("No input selected")
     rows=[]
+    ramp_rows=[]
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         builds=[(n,build(rev,root/n,args.dotnet)) for n,rev in (("before",args.original),("after",args.candidate))]
         for name,pcm in inputs:
             write_wave(out/(name+".wav"),pcm)
             raw=root/"input.pcm"; raw.write_bytes(pcm)
-            for callback in (4,8,12):
+            for callback in args.callbacks:
+                if not (1 <= callback <= 32): raise ValueError("Callback size must be 1–32 ms")
                 for label,dll in builds:
                     path=out/f"{name}-{callback}ms-{label}.csv"
                     subprocess.run([args.dotnet,str(dll),str(raw),str(path),str(callback),
-                                    str(args.interval),str(args.assist),name],check=True)
+                                    str(args.interval),str(args.assist),name,str(args.pcm_interval)],check=True)
                     trace = traces(path)
                     first_haptic_ms = 12 if name in ("abrupt-end","explicit-end") else 17
                     if name == "jittered-steady" and any(not r["grip_left"] for r in trace[42:180]):
                         raise RuntimeError("Steady rumble dropped out under delayed callback delivery")
                     preamble = trace[:first_haptic_ms//callback*callback]
-                    if name != "recorded" and any(any(r[k] for k in ("grip_left","grip_right","trigger_left","trigger_right")) for r in preamble):
+                    if name in internal and any(any(r[k] for k in ("grip_left","grip_right","trigger_left","trigger_right")) for r in preamble):
                         raise RuntimeError("Speaker-only PCM leaked into a haptic motor")
                     if name == "left-only" and any(r["grip_right"] or r["trigger_right"] for r in trace):
                         raise RuntimeError("Left-only PCM leaked into a right motor")
                     rows.append((name,callback,label,*metrics(pcm,trace)))
+                    if name in TRIANGLES:
+                        ramp_rows.append((name,callback,label,*triangle_metrics(name,trace)))
     with (out/"metrics.csv").open("w",newline="") as f:
         w=csv.writer(f);w.writerow(("clip","callback_ms","revision","mae_hid_counts","rmse_hid_counts",
             "mean_matched_edge_error_ms","missing_edges","extra_edges","reports","last_drive_after_pcm_ms"));w.writerows(rows)
+    if ramp_rows:
+        with (out/"triangle-metrics.csv").open("w",newline="") as f:
+            w=csv.writer(f); w.writerow(("clip","callback_ms","revision","rise_mae","fall_mae",
+                "peak","target_peak","peak_time_error_ms","rise_distinct_levels","fall_distinct_levels"))
+            w.writerows(ramp_rows)
     for row in rows: print(row)
 
 

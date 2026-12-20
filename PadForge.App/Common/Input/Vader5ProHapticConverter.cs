@@ -35,6 +35,8 @@ namespace PadForge.Common.Input
             public double LowPole1, LowPole2;
             public double MidPole1, MidPole2;
             public int SilentFrames;
+            public int Sign, HalfSamples, PreviousHalfSamples, RepeatedHalves;
+            public double HalfEnergy, HalfPeakSquare;
         }
 
         private Channel _left, _right;
@@ -112,6 +114,8 @@ namespace PadForge.Common.Input
                 if (Math.Abs(l) > SilenceSampleFloor) activeL++;
                 if (Math.Abs(r) > SilenceSampleFloor) activeR++;
 
+                ObserveHalfCycle(ref _left, l, le, rateHz);
+                ObserveHalfCycle(ref _right, r, re, rateHz);
                 highEnergyL += Step(ref _left, l, alphaLow, alphaHigh,
                     silenceFrames, out double lowL, out double midL);
                 highEnergyR += Step(ref _right, r, alphaLow, alphaHigh,
@@ -150,6 +154,12 @@ namespace PadForge.Common.Input
             double samplesL = pulseLeftMs > 0 ? (double)pulseLeftMs * rateHz / 1000 : frames;
             double samplesR = pulseRightMs > 0 ? (double)pulseRightMs * rateHz / 1000 : frames;
 
+            double scaleL = CarrierPowerScale(_left, pcm, stride, leftOffset, rateHz, frames, activeL, energyL);
+            double scaleR = CarrierPowerScale(_right, pcm, stride, rightOffset, rateHz, frames, activeR, energyR);
+            energyL *= scaleL; energyR *= scaleR;
+            lowEnergyL *= scaleL; lowEnergyR *= scaleR;
+            midEnergyL *= scaleL; midEnergyR *= scaleR;
+            highEnergyL *= scaleL; highEnergyR *= scaleR;
             double rawRmsL = Math.Sqrt(energyL / samplesL);
             double rawRmsR = Math.Sqrt(energyR / samplesR);
             double levelL = Vader5ProFidelitySettings.PerceptualRms(
@@ -199,6 +209,72 @@ namespace PadForge.Common.Input
                 ToLevel(pulseRightMs > 0 ? lowBandR : _right.LowEnvelope),
                 pulseLeftMs, pulseRightMs);
         }
+
+        // A 3 ms PCM slice often ends mid-cycle. Straight windowed RMS then
+        // makes a steady carrier vibrate at a spurious beat frequency. Learn
+        // repeatable, sine-shaped half cycles without delaying a new attack.
+        private static void ObserveHalfCycle(ref Channel state, double sample, double square, int rate)
+        {
+            int sign = sample > 0 ? 1 : sample < 0 ? -1 : state.Sign;
+            if (sign != state.Sign)
+            {
+                int n = state.HalfSamples;
+                double peakEnergy = n * state.HalfPeakSquare;
+                bool sineHalf = n >= Math.Max(2, rate / 2000) && n <= rate / 60
+                    && peakEnergy > 0 && state.HalfEnergy >= .40 * peakEnergy
+                    && state.HalfEnergy <= .60 * peakEnergy;
+                bool repeated = sineHalf && state.PreviousHalfSamples != 0
+                    && Math.Abs(n - state.PreviousHalfSamples) <= Math.Max(2, n / 12);
+                state.RepeatedHalves = repeated ? Math.Min(3, state.RepeatedHalves + 1) : 0;
+                state.PreviousHalfSamples = sineHalf ? n : 0;
+                state.HalfSamples = 0;
+                state.HalfEnergy = state.HalfPeakSquare = 0;
+                state.Sign = sign;
+            }
+            // Beyond the available haptic-carrier range discard DC/silence.
+            if (state.HalfSamples <= rate / 60)
+            {
+                state.HalfSamples++;
+                state.HalfEnergy += square;
+                state.HalfPeakSquare = Math.Max(state.HalfPeakSquare, square);
+            }
+            else state.RepeatedHalves = 0;
+        }
+
+        private static double CarrierPowerScale(in Channel state, ReadOnlySpan<byte> pcm,
+            int stride, int offset, int rate, int frames, int active, double energy)
+        {
+            if (state.RepeatedHalves < 2 || frames > rate / 180 || active < frames * .8 || energy <= 0)
+                return 1;
+            // Two samples with a known phase separation recover sine power
+            // independent of where the capture window falls. Form symmetric
+            // pairs within this slice, with no lookahead past its end.
+            int lag = Math.Min(state.PreviousHalfSamples / 2, (frames - 1) / 3);
+            if (lag < 1) return 1;
+            double cosine = Math.Cos(Math.PI * lag / state.PreviousHalfSamples);
+            double power = 0, residual = 0;
+            for (int i = lag; i < frames; i++)
+            {
+                double a = SampleAt(pcm, i * stride + offset);
+                double b = SampleAt(pcm, (i - lag) * stride + offset);
+                power += a * a + b * b - 2 * cosine * a * b;
+                if (i >= 2 * lag)
+                {
+                    double c = SampleAt(pcm, (i - 2 * lag) * stride + offset);
+                    double difference = a + c - 2 * cosine * b;
+                    residual += difference * difference;
+                }
+            }
+            // An impact, texture or new component breaks the sine recurrence:
+            // fall back to measured source energy on this very slice.
+            double residualPower = residual / (frames - 2 * lag);
+            if (residualPower > .025 * energy / frames) return 1;
+            double average = power / (2 * (1 - cosine * cosine) * (frames - lag));
+            return average * frames / energy;
+        }
+
+        private static double SampleAt(ReadOnlySpan<byte> pcm, int offset) =>
+            (short)(pcm[offset] | (pcm[offset + 1] << 8)) / 32768.0;
 
         private static byte PulseDuration(int activeSamples, int rateHz)
         {

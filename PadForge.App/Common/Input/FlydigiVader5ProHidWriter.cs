@@ -49,10 +49,19 @@ namespace PadForge.Common.Input
         private static Thread _worker;
         private static int _enabled;
         private static int _outputIntervalMs = MinimumWriteIntervalMs;
+        internal const int DefaultPcmIntervalMs = StopEdgeMinIntervalMs;
+        private static int _pcmIntervalMs = DefaultPcmIntervalMs;
+        private static bool _trackPcmEnvelope;
         private static int _enhancedHaptics = 1;
         private static int _spectralTriggerAssist;
         internal static bool EnhancedHapticsEnabled => Volatile.Read(ref _enhancedHaptics) != 0;
         internal static bool SpectralTriggerAssistEnabled => Volatile.Read(ref _spectralTriggerAssist) != 0;
+        internal static int PcmIntervalMs => Volatile.Read(ref _pcmIntervalMs);
+        internal static void SetPcmIntervalMs(int ms)
+        {
+            Volatile.Write(ref _pcmIntervalMs, Math.Clamp(ms, StopEdgeMinIntervalMs, 60));
+            Wake.Set();
+        }
         internal static void SetEnhancedHaptics(bool enabled)
             => Volatile.Write(ref _enhancedHaptics, enabled ? 1 : 0);
         internal static void SetSpectralTriggerAssist(bool enabled)
@@ -164,7 +173,8 @@ namespace PadForge.Common.Input
         /// alive without misfiring the stale-input safety timeout.
         /// </summary>
         internal static bool Submit(UserDevice device,
-            ushort gripLeft, ushort gripRight, ushort triggerLeft, ushort triggerRight)
+            ushort gripLeft, ushort gripRight, ushort triggerLeft, ushort triggerRight,
+            bool trackPcmEnvelope = false)
         {
             if (!Enabled || device == null || device.Device == null
                 || !IsDevice(device.VendorId, device.ProdId)) return false;
@@ -196,16 +206,17 @@ namespace PadForge.Common.Input
                 }
                 if (_owner != device.InstanceGuid && !_ambiguousOwner)
                     _owner = device.InstanceGuid;
-                changed = !_desired.Equals(next);
-                if (!_ambiguousOwner) SetDesired(next);
+                changed = !_desired.Equals(next) || _trackPcmEnvelope != trackPcmEnvelope;
+                if (!_ambiguousOwner) SetDesired(next, trackPcmEnvelope);
                 _lastInputAt = now;
             }
             if (changed) Wake.Set();
             return true; // claimed by sole vendor writer; never fall into SDL
         }
 
-        private static void SetDesired(Motors levels)
+        private static void SetDesired(Motors levels, bool trackPcmEnvelope = false)
         {
+            _trackPcmEnvelope = trackPcmEnvelope;
             _pendingStops |= _desired.ActiveMask & ~levels.ActiveMask;
             _desired = levels;
         }
@@ -372,7 +383,7 @@ namespace PadForge.Common.Input
         /// the receiver firmware may still coalesce extremely brief pulses.</summary>
         internal static int DelayUntilReport(Motors lastSent, Motors desired,
             long now, long lastWrite, bool hasSent, int intervalMs,
-            bool urgentStarts = false)
+            bool urgentStarts = false, int pcmIntervalMs = 0)
         {
             if (!hasSent || now < lastWrite) return 0;
             long elapsed = now - lastWrite;
@@ -385,7 +396,28 @@ namespace PadForge.Common.Input
             int gap = (HasStoppingMotor(lastSent, desired)
                 || (urgentStarts && HasStartingMotor(lastSent, desired)))
                 ? StopEdgeMinIntervalMs : Math.Clamp(intervalMs, 10, 60);
+            // A new PCM amplitude is not a static game-rumble command: at 30 ms a
+            // complete attack and release can fit between two nonzero writes.
+            // Near zero a single native count matters. At higher drive a few
+            // counts of carrier ripple can coalesce for the ordinary interval.
+            if (pcmIntervalMs > 0)
+            {
+                int minimum = Math.Clamp(pcmIntervalMs, StopEdgeMinIntervalMs, 60);
+                gap = Math.Min(gap, PcmGap(lastSent.GripLeft, desired.GripLeft, minimum));
+                gap = Math.Min(gap, PcmGap(lastSent.GripRight, desired.GripRight, minimum));
+                gap = Math.Min(gap, PcmGap(lastSent.TriggerLeft, desired.TriggerLeft, minimum));
+                gap = Math.Min(gap, PcmGap(lastSent.TriggerRight, desired.TriggerRight, minimum));
+            }
             return (int)Math.Max(0L, gap - elapsed);
+        }
+
+        private static int PcmGap(byte a, byte b, int minimum)
+        {
+            int delta = Math.Abs(a - b), lower = Math.Min(a, b);
+            if (delta < 1 + lower / 64) return int.MaxValue;
+            // A steep attack/release needs the full resolution. Small changes
+            // may share two periods, reducing traffic on gradual ramps.
+            return delta >= Math.Max(4, lower / 16) ? minimum : minimum * 2;
         }
 
         /// <summary>Strict VID/PID + vendor usage; never guess at a device.</summary>
@@ -498,7 +530,8 @@ namespace PadForge.Common.Input
 
                         int dueIn = DelayUntilReport(
                             _sent, next, sampleAt, _lastWriteAt, _everSent, OutputIntervalMs,
-                            urgentStarts: EnhancedHapticsEnabled);
+                            urgentStarts: EnhancedHapticsEnabled,
+                            pcmIntervalMs: _trackPcmEnvelope && EnhancedHapticsEnabled && !testActive ? PcmIntervalMs : 0);
                         if (dueIn < 0) continue;
                         if (dueIn > 0)
                         {

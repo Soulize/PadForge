@@ -635,6 +635,7 @@ namespace PadForge
                      // shutdown-only saves can silently drop user calibration.
                      or nameof(SettingsViewModel.FlydigiVader5ProFourMotorEnabled)
                      or nameof(SettingsViewModel.FlydigiVader5ProOutputIntervalMs)
+                     or nameof(SettingsViewModel.FlydigiVader5ProPcmIntervalMs)
                      or nameof(SettingsViewModel.FlydigiVader5ProEnhancedHapticsEnabled)
                      or nameof(SettingsViewModel.FlydigiVader5ProSpectralTriggerAssist)
                      or nameof(SettingsViewModel.FlydigiVader5ProMotorCalibrationCsv)

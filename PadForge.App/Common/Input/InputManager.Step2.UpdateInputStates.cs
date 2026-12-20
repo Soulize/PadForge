@@ -1230,6 +1230,7 @@ namespace PadForge.Common.Input
             // High-band PCM is a FALLBACK, never a substitute for a game's
             // native trigger/macro/adaptive-trigger vibration instructions.
             ushort spectralAssistLT = 0, spectralAssistRT = 0;
+            bool followsVaderPcm = false;
             Vibration directionalSource = null;
             PadSetting firstPadSetting = null;
             // The setting belonging to whichever device actually produced the
@@ -1279,6 +1280,8 @@ namespace PadForge.Common.Input
                 if (_personaHapticScratch == null) _personaHapticScratch = new Vibration();
                 raw = WithPersonaHaptics(padIndex, ud.InstanceGuid, raw,
                     _personaHapticScratch, hapticNow, out long bands, lowLatency: isVader);
+                if (isVader && (ReferenceEquals(raw, _personaHapticScratch) || bands != 0))
+                    followsVaderPcm = true;
 
                 var devicePs = us.GetPadSetting();
 
@@ -1599,15 +1602,15 @@ namespace PadForge.Common.Input
                 // Four separate 16-bit channels arrive here, after the
                 // game's DualSense PCM envelope, macros, gain and adaptive
                 // trigger vibration have been merged. The dedicated worker
-                // coalesces them to 8-bit 0x12 HID packets at <=33 Hz; never
-                // run HID I/O on the 1 kHz input/poll thread.
+                // coalesces them into 8-bit reports with separate PCM envelope
+                // and ordinary rumble pacing. HID I/O remains off the poll thread.
                 var vaderMix = Vader5ProHapticMixer.Mix(
                     combinedL, combinedR, combinedLT, combinedRT,
                     spectralAssistLT, spectralAssistRT,
                     FlydigiVader5ProHidWriter.SpectralTriggerAssistEnabled);
                 FlydigiVader5ProHidWriter.Submit(ud,
                     vaderMix.GripLeft, vaderMix.GripRight,
-                    vaderMix.TriggerLeft, vaderMix.TriggerRight);
+                    vaderMix.TriggerLeft, vaderMix.TriggerRight, trackPcmEnvelope: followsVaderPcm);
                 return;
             }
 

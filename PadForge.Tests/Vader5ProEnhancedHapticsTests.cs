@@ -251,6 +251,8 @@ namespace PadForge.Tests
             var settings = new PadForge.Services.AppSettingsData();
             Assert.True(settings.FlydigiVader5ProEnhancedHapticsEnabled);
             Assert.False(settings.FlydigiVader5ProSpectralTriggerAssist);
+            Assert.Equal(3, settings.FlydigiVader5ProPcmIntervalMs);
+            settings.FlydigiVader5ProPcmIntervalMs = 11;
             settings.FlydigiVader5ProSpectralTriggerAssist = true;
             settings.FlydigiVader5ProMotorCalibrationCsv =
                 "120,80,9;100,100,0;95,110,6;88,105,3";
@@ -261,6 +263,7 @@ namespace PadForge.Tests
             using var input = new System.IO.StringReader(output.ToString());
             var restored = (PadForge.Services.AppSettingsData)serializer.Deserialize(input)!;
             Assert.True(restored.FlydigiVader5ProSpectralTriggerAssist);
+            Assert.Equal(11, restored.FlydigiVader5ProPcmIntervalMs);
             Assert.Equal(settings.FlydigiVader5ProMotorCalibrationCsv,
                 restored.FlydigiVader5ProMotorCalibrationCsv);
         }

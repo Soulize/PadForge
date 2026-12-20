@@ -53,6 +53,39 @@ namespace PadForge.Tests
         }
 
         [Theory]
+        [InlineData(125)]
+        [InlineData(200)]
+        [InlineData(287)]
+        public void ShortSectionsOfAStableCarrierHoldTheSameRmsAcrossPhases(int hz)
+        {
+            const int rate = 48000, frames = 144;
+            var source = Tone(rate, 72, hz, .6);
+            var converter = new Vader5ProHapticConverter();
+            for (int i = 0; i < 24; i++)
+            {
+                var frame = converter.Process(source.AsSpan(i * frames * 4, frames * 4),
+                    4, 0, 2, rate, i * 3, Vader5ProFidelitySettings.BandWeights.Neutral, false);
+                if (i >= 8)
+                {
+                    Assert.InRange(FlydigiVader5ProHidWriter.ToByte(frame.Left), (byte)107, (byte)109);
+                    Assert.Equal((ushort)0, frame.Right);
+                }
+            }
+        }
+
+        [Fact]
+        public void OnlyTaggedPcmCanSendAnInteriorAmplitudeChangeAtTheShortInterval()
+        {
+            var previous = new FlydigiVader5ProHidWriter.Motors(100, 70, 0, 0);
+            var strongChange = previous with { GripLeft = 140 };
+            var smallChange = previous with { GripLeft = 102 };
+            Assert.Equal(27, FlydigiVader5ProHidWriter.DelayUntilReport(previous, strongChange, 13, 10, true, 30));
+            Assert.Equal(0, FlydigiVader5ProHidWriter.DelayUntilReport(previous, strongChange, 13, 10, true, 30, true, 3));
+            Assert.Equal(3, FlydigiVader5ProHidWriter.DelayUntilReport(previous, smallChange, 13, 10, true, 30, true, 3));
+            Assert.Equal(27, FlydigiVader5ProHidWriter.DelayUntilReport(previous, strongChange, 13, 10, true, 30, true, 30));
+        }
+
+        [Theory]
         [InlineData(0.05)]
         [InlineData(0.3)]
         [InlineData(0.8)]

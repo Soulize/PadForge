@@ -67,6 +67,10 @@ namespace PadForge.Common.Input
             FlydigiVader5ProHidWriter.Clock = () => Interlocked.Read(ref _clock);
             FlydigiVader5ProHidWriter.SetOutputIntervalMs(interval);
             FlydigiVader5ProHidWriter.SetEnhancedHaptics(true);
+#if PCM_ENVELOPE_RATE
+            if (int.Parse(args[6], CultureInfo.InvariantCulture) > 0)
+                FlydigiVader5ProHidWriter.SetPcmIntervalMs(int.Parse(args[6], CultureInfo.InvariantCulture));
+#endif
             FlydigiVader5ProHidWriter.SetSpectralTriggerAssist(assist);
             FlydigiVader5ProHidWriter.SetEnabled(true);
             if (!Parked.WaitOne(5000)) throw new TimeoutException("HID worker did not start.");
@@ -99,7 +103,11 @@ namespace PadForge.Common.Input
                 var demand = Vader5ProHapticMixer.Mix(LfeOutputState.Low(grip), LfeOutputState.High(grip),
                     0, 0, (ushort)(LfeOutputState.Low(high)*35/100), (ushort)(LfeOutputState.High(high)*35/100), assist);
                 if (!FlydigiVader5ProHidWriter.Submit(owner, demand.GripLeft, demand.GripRight,
-                    demand.TriggerLeft, demand.TriggerRight)) throw new InvalidOperationException("Native output not claimed");
+                    demand.TriggerLeft, demand.TriggerRight
+#if PCM_ENVELOPE_RATE
+                    , trackPcmEnvelope: (grip | high) != 0
+#endif
+                    )) throw new InvalidOperationException("Native output not claimed");
                 _wrote = false;
                 Step.Set();
                 if (!Parked.WaitOne(5000)) throw new TimeoutException("HID worker stalled.");
