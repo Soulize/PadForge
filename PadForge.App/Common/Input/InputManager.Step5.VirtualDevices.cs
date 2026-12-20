@@ -3116,14 +3116,58 @@ namespace PadForge.Common.Input
         /// the CURRENT feed position, which a reorder moves with its
         /// controller. The level is read before its time, the reverse of the
         /// pacing thread's writes. Any thread.</summary>
-        internal long PersonaHapticLevel(int slot, long nowMs)
+        internal long PersonaHapticLevel(int slot, long nowMs, bool lowLatency = false)
         {
             if ((uint)slot >= MaxPads) return 0L;
             var feed = Volatile.Read(ref _personaAudioFeeds[slot]);
             if (feed == null) return 0L;
-            long level = Volatile.Read(ref feed.HapticLevel);
+            // Only the opt-in Vader four-motor path reads the fast
+            // 8ms envelope and 50ms stale timeout. All other haptic
+            // consumers preserve the original 20ms/100ms behavior.
+            bool fast = lowLatency && FlydigiVader5ProHidWriter.Enabled;
+            long level = fast
+                ? Volatile.Read(ref feed.HapticFastLevel)
+                : Volatile.Read(ref feed.HapticLevel);
             long levelMs = Volatile.Read(ref feed.HapticLevelMs);
-            return PersonaHapticRumble.Fresh(level, levelMs, nowMs);
+            if (fast && FlydigiVader5ProHidWriter.EnhancedHapticsEnabled)
+                level = ExpireVaderPulse(feed, level, nowMs);
+            return PersonaHapticRumble.Fresh(level, levelMs, nowMs,
+                fast ? PersonaHapticRumble.LowLatencyStaleMs : PersonaHapticRumble.StaleMs);
+        }
+
+        private static long ExpireVaderPulse(AudioPassthroughService.PersonaFeed feed,
+            long pack, long nowMs)
+        {
+            long leftUntil = Volatile.Read(ref feed.HapticFastPulseLeftUntilMs);
+            long rightUntil = Volatile.Read(ref feed.HapticFastPulseRightUntilMs);
+            if ((leftUntil == 0 || nowMs < leftUntil)
+                && (rightUntil == 0 || nowMs < rightUntil))
+                return pack;
+            ushort left = PadForge.Engine.Common.LfeOutputState.Low(pack);
+            ushort right = PadForge.Engine.Common.LfeOutputState.High(pack);
+            if (leftUntil != 0 && nowMs >= leftUntil) left = 0;
+            if (rightUntil != 0 && nowMs >= rightUntil) right = 0;
+            return PadForge.Engine.Common.LfeOutputState.Pack(left, right, 0, 0);
+        }
+
+        /// <summary>Optional high-frequency content for Vader's supplemental
+        /// trigger-motor lane. The physical pad still receives original left/
+        /// right grip haptics, and the trigger lane is only used when no native
+        /// trigger or adaptive-trigger force has been requested.</summary>
+        internal long PersonaHapticHighBandLevel(int slot, long nowMs)
+        {
+            if ((uint)slot >= MaxPads
+                || !FlydigiVader5ProHidWriter.Enabled
+                || !FlydigiVader5ProHidWriter.EnhancedHapticsEnabled
+                || !FlydigiVader5ProHidWriter.SpectralTriggerAssistEnabled)
+                return 0L;
+            var feed = Volatile.Read(ref _personaAudioFeeds[slot]);
+            if (feed == null) return 0L;
+            long level = Volatile.Read(ref feed.HapticFastHighLevel);
+            long at = Volatile.Read(ref feed.HapticLevelMs);
+            level = ExpireVaderPulse(feed, level, nowMs);
+            return PersonaHapticRumble.Fresh(level, at, nowMs,
+                PersonaHapticRumble.LowLatencyStaleMs);
         }
 
         /// <summary><paramref name="raw"/> with the slot's persona haptics
@@ -3133,9 +3177,10 @@ namespace PadForge.Common.Input
         /// the device takes it (<see cref="PersonaHapticRumble.TakesRumble"/>),
         /// else <paramref name="scratch"/>. Any thread, with a scratch of the
         /// caller's own.</summary>
-        internal Vibration WithPersonaHaptics(int slot, Guid device, Vibration raw, Vibration scratch, long nowMs)
+        internal Vibration WithPersonaHaptics(int slot, Guid device, Vibration raw, Vibration scratch,
+            long nowMs, bool lowLatency = false)
         {
-            long level = PersonaHapticLevel(slot, nowMs);
+            long level = PersonaHapticLevel(slot, nowMs, lowLatency);
             if (level == 0L || !PersonaHapticRumble.TakesRumble(slot, device, nowMs)) return raw;
             return PersonaHapticRumble.Merge(raw, level, scratch);
         }
