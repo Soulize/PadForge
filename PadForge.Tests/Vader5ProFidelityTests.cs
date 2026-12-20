@@ -139,6 +139,20 @@ namespace PadForge.Tests
         }
 
         [Fact]
+        public void LastActiveBufferExpiresWhenTheHostParksWithoutSendingSilence()
+        {
+            var published = new Vader5ProPublishedLevels();
+            var converter = new Vader5ProHapticConverter();
+            var tone = Tone(48000, 12, 200, .7, .3);
+            published.PublishPcm(converter, tone, 4, 0, 2, 48000, 100);
+            Assert.NotEqual(0, published.Read(123).At(123, false));
+            Assert.Equal(0, published.Read(124).At(124, false));
+            Assert.Equal(0, published.Read(124).At(124, true));
+            published.PublishPcm(converter, tone, 4, 0, 2, 48000, 125);
+            Assert.NotEqual(0, published.Read(125).At(125, false));
+        }
+
+        [Fact]
         public void ContinuousSine_NoFabricatedPulseAndZeroCrossingsSafe()
         {
             var c = new Vader5ProHapticConverter();

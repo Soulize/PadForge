@@ -28,7 +28,7 @@ def main():
     sig=reference(ref,len(new))
     limit=len(sig[0][0])/48
     times=list(range(len(new)))
-    fig,axes=plt.subplots(5,1,figsize=(8.3,10.7),gridspec_kw={"height_ratios":[1,1,1,1,.65]})
+    fig,axes=plt.subplots(6,1,figsize=(8.3,12.3),gridspec_kw={"height_ratios":[1,1,1,1,.8,.65]})
     fig.subplots_adjust(left=.10,right=.97,top=.885,bottom=.075,hspace=.68)
     navy,amber,teal,violet="#20344B","#A45921","#007A6B","#8555A6"
     fig.suptitle(title("黑武士 5 Pro：触觉音频与马达指令","Vader 5 Pro: haptic PCM and motor commands"),
@@ -63,11 +63,28 @@ def main():
         heading(ax,title(("左握把","右握把")[side]+"：目标幅值与实际写入",("Left grip","Right grip")[side]+": target and HID output"))
         envelope(ax,side,(0,limit));legend(ax,handles)
     ax=axes[3]
-    heading(ax,title("左握把局部：相邻两次轻触","Left grip detail: consecutive taps"))
+    heading(ax,title("左握把局部：相邻两次轻触","Left grip detail: consecutive taps")
+            if opt.clip=="reference" else title("左握把局部波形","Left grip detail"))
     envelope(ax,0,(54,81) if opt.clip=="reference" else (0,min(80,limit)))
     if opt.clip=="reference": ax.set_ylim(-3,85)
     legend(ax,handles)
     ax=axes[4]
+    suffix=f"abrupt-end-{opt.callback}ms-"
+    end_old=traces(opt.data/(suffix+"before.csv"))
+    end_new=traces(opt.data/(suffix+"after.csv"))
+    cutoff=len(read_wave(opt.data/"abrupt-end.wav"))//384
+    ax.axvline(cutoff,color=navy,lw=1,label=title("PCM 停止","PCM ends"))
+    for table,color,style,label in ((end_old,amber,"--",labels[1]),(end_new,teal,"-",labels[2])):
+        ax.step([r["ms"] for r in table],[r["grip_left"] for r in table],where="post",
+                color=color,ls=style,lw=1.6,label=label)
+    explicit=traces(opt.data/f"explicit-end-{opt.callback}ms-after.csv")
+    ax.step([r["ms"] for r in explicit],[r["grip_left"] for r in explicit],where="post",
+            color=violet,ls=":",lw=1.4,label=title("优化后 · 关闭事件","New · close event"))
+    heading(ax,title("音频流突然中断：最后一个回调仍有持续振动",
+                     "Abrupt stream end: a tone is active in the final callback"))
+    ax.set(xlim=(cutoff-8,cutoff+53),ylim=(-5,178),ylabel=title("级 / 255","of 255"))
+    legend(ax)
+    ax=axes[5]
     if opt.assist_data:
         heading(ax,title("两路扳机：同一段音频，启用或关闭高频辅助",
                          "Trigger channels: same PCM with and without spectral assist"))
@@ -84,8 +101,8 @@ def main():
             ax.step(times,[r[key] for r in new],where="post",lw=1.2,color=c,label=label)
     ax.set(xlim=(0,limit),ylim=(-1,max(5,ax.get_ylim()[1])),xlabel=title("时间（ms）","Time (ms)"),
            ylabel=title("级 / 255","of 255"));legend(ax)
-    fig.text(.10,.022,title(f"参考线：3 ms RMS × 255。音频回调 {opt.callback} ms，横轴未做时间平移。纵轴表示数字强度；物理位移与停转时间未测量。",
-        f"Reference: 3 ms RMS × 255. {opt.callback} ms callbacks, no time alignment. Command intensity only; actuator motion unmeasured."),
+    fig.text(.10,.022,title(f"参考线：3 ms RMS × 255。音频回调 {opt.callback} ms，横轴未做时间平移。纵轴表示数字指令强度。",
+        f"Reference: 3 ms RMS × 255. {opt.callback} ms callbacks, no time alignment. The vertical scale shows digital command intensity."),
         fontsize=8,color="#475969")
     fig.savefig(opt.out,dpi=175,facecolor="white")
     plt.close(fig)

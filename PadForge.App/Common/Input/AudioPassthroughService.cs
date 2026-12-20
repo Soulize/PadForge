@@ -1784,6 +1784,7 @@ namespace PadForge.Common.Input
             public readonly Vader5ProHapticConverter VaderConverter = new();
             public long HapticLevel, HapticLevelMs;
             public readonly Vader5ProPublishedLevels HapticFastLevels = new();
+            public bool VaderPcmStopped;
             // Speaker-out resampler state + scratch (pacing thread only).
             public double SpkPhase;
             public readonly float[] SpkCarry = new float[2];
@@ -1795,6 +1796,7 @@ namespace PadForge.Common.Input
             public float[] MicFloatSrc = Array.Empty<float>();
             public float[] MicFloatDst = Array.Empty<float>();
             public Action<HIDMaestro.HMAudioOutput, ReadOnlyMemory<byte>> FramesHandler;
+            public Action<HIDMaestro.HMAudioOutput, bool> OutputStreamingHandler;
             public EventHandler<HIDMaestro.HMAudioControlChangedEventArgs> ControlHandler;
             public IWaveIn Mic;
             public readonly object CallbackGate = new();
@@ -2024,6 +2026,14 @@ namespace PadForge.Common.Input
                         Math.Pow(10.0, (e.VolumeDb - feed.MicUnity) / 20.0));
                 }
             };
+            feed.OutputStreamingHandler = (_, on) =>
+            {
+                lock (feed.CallbackGate)
+                {
+                    if (!feed.Retired) SetVaderOutputStreaming(feed, on);
+                }
+            };
+            audio.Output.StreamingChanged += feed.OutputStreamingHandler;
             audio.Output.FramesReceived += feed.FramesHandler;
             audio.ControlChanged += feed.ControlHandler;
             feed.StreamingHandler = (_, on) =>
@@ -2254,6 +2264,16 @@ namespace PadForge.Common.Input
             // gate (#381), where it runs for slots with no Sony pad too.
         }
 
+        // Serialized with FramesReceived and retirement by CallbackGate.
+        internal static void SetVaderOutputStreaming(PersonaFeed feed, bool on)
+        {
+            if (feed.VaderPcmStopped == !on) return;
+            feed.VaderPcmStopped = !on;
+            feed.VaderConverter.Reset();
+            feed.HapticFastMeanSquareL = feed.HapticFastMeanSquareR = 0;
+            feed.HapticFastLevels.Publish(default);
+        }
+
         /// <summary>Follows the loudness of one window's haptic channels
         /// for the slot's rumble (discussion #522, <see cref="PersonaHapticRumble"/>).
         /// A game that plays the DualSense's haptics through this audio sends
@@ -2279,7 +2299,8 @@ namespace PadForge.Common.Input
             long level = PersonaHapticRumble.Follow(
                 ref feed.HapticMeanSquareL, ref feed.HapticMeanSquareR,
                 span, stride, feed.HapL * 2, feed.HapR * 2, feed.SrcRate);
-            if (FlydigiVader5ProHidWriter.Enabled && FlydigiVader5ProHidWriter.EnhancedHapticsEnabled)
+            if (!feed.VaderPcmStopped && FlydigiVader5ProHidWriter.Enabled
+                && FlydigiVader5ProHidWriter.EnhancedHapticsEnabled)
             {
                 feed.HapticFastLevels.PublishPcm(feed.VaderConverter, span, stride,
                     feed.HapL * 2, feed.HapR * 2, feed.SrcRate, nowMs);
@@ -2289,7 +2310,7 @@ namespace PadForge.Common.Input
             {
                 feed.VaderConverter.Reset();
                 long fastLevel = 0;
-                if (FlydigiVader5ProHidWriter.Enabled)
+                if (!feed.VaderPcmStopped && FlydigiVader5ProHidWriter.Enabled)
                     fastLevel = PersonaHapticRumble.Follow(ref feed.HapticFastMeanSquareL,
                         ref feed.HapticFastMeanSquareR, span, stride, feed.HapL * 2, feed.HapR * 2,
                         feed.SrcRate, PersonaHapticRumble.LowLatencyTimeConstant);

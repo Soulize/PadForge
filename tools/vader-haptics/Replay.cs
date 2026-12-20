@@ -60,6 +60,7 @@ namespace PadForge.Common.Input
             int callbackMs = int.Parse(args[2], CultureInfo.InvariantCulture);
             int interval = int.Parse(args[3], CultureInfo.InvariantCulture);
             bool assist = bool.Parse(args[4]);
+            string fixture = args[5];
             var owner = new UserDevice();
             var feed = new AudioPassthroughService.PersonaFeed();
             var reader = new ProductionReader(feed);
@@ -72,14 +73,26 @@ namespace PadForge.Common.Input
             using var csv = new StreamWriter(args[1]);
             csv.WriteLine("ms,grip_left,grip_right,trigger_left,trigger_right,report");
             int length = (pcm.Length + 383) / 384;
+            int nextChunk = 0;
             for (int ms = 0; ms < length + 105; ms++)
             {
                 long now = 1000L + ms;
                 Interlocked.Exchange(ref _clock, now);
-                int offset = ms * 384;
-                if (ms % callbackMs == 0 && offset < pcm.Length)
+                // Vary arrival independently of the sample timeline on the steady-tone
+                // control. Every sixth callback arrives nearly one audio packet late.
+                int jitter = fixture == "jittered-steady" ? (nextChunk / callbackMs % 6) switch
+                {
+                    1 => 1, 3 => Math.Min(3, callbackMs - 1), 5 => callbackMs - 1, _ => 0
+                } : 0;
+                int offset = nextChunk * 384;
+                if (ms == nextChunk + jitter && offset < pcm.Length)
+                {
                     AudioPassthroughService.FollowPersonaHaptics(feed,
                         pcm.AsSpan(offset, Math.Min(callbackMs * 384, pcm.Length - offset)), 8, now);
+                    nextChunk += callbackMs;
+                }
+                if (fixture == "explicit-end" && ms == length)
+                    AudioPassthroughService.HostOutputStreaming(feed, false);
                 var (grip, high) = reader.Levels(now);
                 // Default 100% gain, no game-, macro- or adaptive-trigger event.
                 // The optional trigger assist uses the same 35% band scaling as ApplyForceFeedback.
@@ -91,6 +104,20 @@ namespace PadForge.Common.Input
                 Step.Set();
                 if (!Parked.WaitOne(5000)) throw new TimeoutException("HID worker stalled.");
                 csv.WriteLine($"{ms},{Levels[0]},{Levels[1]},{Levels[2]},{Levels[3]},{(_wrote ? 1 : 0)}");
+            }
+            if (fixture == "explicit-end" && AudioPassthroughService.HasOutputStreamEvents)
+            {
+                // A callback racing just after the close must not retrigger the
+                // motors. A fresh open accepts the very same active samples.
+                long at = Interlocked.Read(ref _clock) + 1;
+                var active = pcm.AsSpan(pcm.Length - callbackMs * 384);
+                AudioPassthroughService.FollowPersonaHaptics(feed, active, 8, at);
+                if (reader.Levels(at) != (0L, 0L))
+                    throw new InvalidOperationException("Closed stream accepted stale haptics");
+                AudioPassthroughService.HostOutputStreaming(feed, true);
+                AudioPassthroughService.FollowPersonaHaptics(feed, active, 8, at + 1);
+                if (reader.Levels(at + 1).Item1 == 0)
+                    throw new InvalidOperationException("Reopened stream failed to resume haptics");
             }
         }
     }

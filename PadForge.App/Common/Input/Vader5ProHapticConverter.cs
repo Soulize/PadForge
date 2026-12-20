@@ -307,6 +307,13 @@ namespace PadForge.Common.Input
                 (rateHz * (long)FlydigiVader5ProHidWriter.StopEdgeMinIntervalMs), 1, MaxSegments);
             int next = unchecked(_sequence + 1);
             var window = _windows[next & 1];
+            // The input may stop with an active sample and no final silent callback.
+            // Tolerate one late packet of the observed audio size, then drop the
+            // last section. An explicit host stream-close clears it immediately.
+            long durationMs = ((long)frames * 1000 + rateHz - 1) / rateHz;
+            long graceMs = Math.Clamp(durationMs, FlydigiVader5ProHidWriter.StopEdgeMinIntervalMs,
+                PersonaHapticRumble.LowLatencyStaleMs);
+            long validUntil = nowMs + durationMs + graceMs;
             for (int i = 0; i < segments; i++)
             {
                 int start = (int)((long)i * frames / segments);
@@ -317,8 +324,8 @@ namespace PadForge.Common.Input
                 window.Samples[i] = new Sample(at,
                     PadForge.Engine.Common.LfeOutputState.Pack(frame.Left, frame.Right, 0, 0),
                     PadForge.Engine.Common.LfeOutputState.Pack(frame.HighLeft, frame.HighRight, 0, 0),
-                    frame.PulseLeftMs == 0 ? 0 : at + frame.PulseLeftMs,
-                    frame.PulseRightMs == 0 ? 0 : at + frame.PulseRightMs);
+                    frame.PulseLeftMs == 0 ? validUntil : Math.Min(validUntil, at + frame.PulseLeftMs),
+                    frame.PulseRightMs == 0 ? validUntil : Math.Min(validUntil, at + frame.PulseRightMs));
             }
             window.Count = segments;
             Volatile.Write(ref _sequence, next);

@@ -93,6 +93,7 @@ namespace PadForge.Common.Input
             lock (feed.CallbackGate)
             {
                 if (feed.Retired) return;
+                SetVaderOutputStreaming(feed, false);
                 feed.Retired = true;
                 feed.Published = false;
                 feed.RouteGeneration++;
@@ -106,6 +107,7 @@ namespace PadForge.Common.Input
             // SDK events are field-like. Unsubscribe outside the callback gate
             // so retirement does not depend on an event accessor taking no lock.
             try { feed.Audio.Output.FramesReceived -= feed.FramesHandler; } catch { }
+            try { feed.Audio.Output.StreamingChanged -= feed.OutputStreamingHandler; } catch { }
             try { feed.Audio.ControlChanged -= feed.ControlHandler; } catch { }
             try { feed.Audio.Microphone.StreamingChanged -= feed.StreamingHandler; } catch { }
             ClearUnusedPersonaRingsNoLock(priorTargets);
